@@ -5,6 +5,7 @@ on:
     branches:
       - "ui/main-activity-premium-redesign"
       - "feat/touch-preview-scrollbar"
+      - "feat/prototype-react-typescript"
     paths:
       - "prototypes/**"
       - ".github/workflows/verify-preview-state.yml"

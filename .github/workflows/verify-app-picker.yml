@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "ui/main-activity-premium-redesign"
+      - "feat/prototype-react-typescript"
     paths:
       - "prototypes/**"
       - ".github/workflows/verify-app-picker.yml"
