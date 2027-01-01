@@ -200,7 +200,33 @@ try {
     const area = workspace.getBoundingClientRect();
     return frame.left >= area.left - 1 && frame.top >= area.top - 1 &&
       frame.right <= area.right + 1 && frame.bottom <= area.bottom + 1;
-  }, null, { timeout: 5000 }).then(() => true).catch(() => false);
+  }, null, { timeout: 5000 }).then(() => true).catch(async () => {
+    const geometry = await page.evaluate(() => {
+      const windowElement = document.querySelector(".desktop-window");
+      const workspace = document.querySelector(".desktop-workspace");
+      const describe = element => {
+        if (!element) return null;
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+          width: rect.width, height: rect.height,
+          offsetWidth: element.offsetWidth, offsetHeight: element.offsetHeight,
+          minWidth: style.minWidth, minHeight: style.minHeight,
+          maxWidth: style.maxWidth, maxHeight: style.maxHeight,
+          position: style.position, transform: style.transform
+        };
+      };
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        document: { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight },
+        workspace: describe(workspace),
+        window: describe(windowElement)
+      };
+    });
+    console.error("VIRTUAL_DESKTOP_RESIZE_GEOMETRY", JSON.stringify(geometry));
+    return false;
+  });
   assert.equal(resizedWorkspaceFit, true,
     "Existing Virtual Desktop windows must be clamped when the browser viewport shrinks.");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
