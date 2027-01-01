@@ -1228,7 +1228,42 @@ jobs:
             });
 
             const firstAppRow = frame.locator('#appPickerList .app-picker-row').first();
-            await firstAppRow.waitFor({ state: 'visible', timeout: 5000 });
+            try {
+              await firstAppRow.waitFor({ state: 'visible', timeout: 5000 });
+            } catch (error) {
+              const diagnostics = await frame.locator('#dialog').evaluate(dialog => {
+                const list = dialog.querySelector('#appPickerList');
+                const status = dialog.querySelector('#appPickerStatus');
+                let profileState = null;
+                let availablePackages = null;
+                let registeredPackages = null;
+                try {
+                  profileState = {
+                    scenario: state.libraryScenario,
+                    games: state.games.length,
+                    visibleGames: games().length
+                  };
+                  availablePackages = getAvailableAppCatalog(APP_CATALOG, 'create', null)
+                    .map(app => app.packageName);
+                  registeredPackages = [...getAddedPackages()];
+                } catch (error) {
+                  profileState = { error: String(error) };
+                }
+                return {
+                  title: dialog.querySelector('#dialogTitle')?.textContent,
+                  status: status?.textContent,
+                  listText: list?.innerText,
+                  rowCount: list?.querySelectorAll('.app-picker-row').length,
+                  loading: list?.getAttribute('aria-busy'),
+                  profileState,
+                  catalogueCount: APP_CATALOG.length,
+                  availablePackages,
+                  registeredPackages
+                };
+              });
+              console.error('LEGACY_APP_PICKER_DIAGNOSTICS', JSON.stringify(diagnostics));
+              throw error;
+            }
             await firstAppRow.click();
 
             await page.waitForFunction(() => {
