@@ -64,6 +64,32 @@ try {
     return image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
   }, null, { timeout: 5000 }).then(() => true).catch(() => false);
   assert.equal(initialMockupLoaded, true, "The selected device mockup should render when its image is available.");
+  const desktopPreviewFit = await page.waitForFunction(() => {
+    const stage = document.querySelector(".wb-preview-stage");
+    const frame = document.querySelector(".wb-device-shell");
+    if (!stage || !frame) return false;
+    const stageRect = stage.getBoundingClientRect();
+    const frameRect = frame.getBoundingClientRect();
+    return stageRect.top >= -1 &&
+      stageRect.bottom <= window.innerHeight + 1 &&
+      frameRect.left >= stageRect.left - 2 &&
+      frameRect.right <= stageRect.right + 2 &&
+      frameRect.top >= stageRect.top - 2 &&
+      frameRect.bottom <= stageRect.bottom + 2;
+  }, null, { timeout: 5000 }).then(() => true).catch(async () => {
+    console.error("DESKTOP_PREVIEW_GEOMETRY", await page.evaluate(() => {
+      const describe = selector => {
+        const element = document.querySelector(selector);
+        if (!element) return null;
+        const rect = element.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height };
+      };
+      return { viewport: { width: innerWidth, height: innerHeight }, stage: describe(".wb-preview-stage"), frame: describe(".wb-device-shell") };
+    }));
+    return false;
+  });
+  assert.equal(desktopPreviewFit, true,
+    "The full Workbench device frame must fit inside the visible desktop preview stage.");
   await saveScreenshot("workbench-desktop-1440x1000.png");
 
   const availableDeviceIds = await previewDeviceSelect.locator("option").evaluateAll(options =>
@@ -333,13 +359,16 @@ try {
 
   await page.getByRole("button", { name: "Virtual Desktop", exact: true }).click();
   await page.getByRole("heading", { name: "Virtual Desktop", exact: true }).waitFor();
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole("button", { name: "Open Virtual Desktop" }).click();
   await page.locator(".virtual-desktop").waitFor();
+  await page.locator(".desktop-workspace").waitFor();
   await page.getByRole("button", { name: /Call of Duty: Mobile/ }).first().click();
   const manualGameWindow = page.getByRole("region", { name: "Call of Duty: Mobile window" });
   await manualGameWindow.waitFor();
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.locator(".desktop-workspace").waitFor();
+  const desktopWindowSize = await manualGameWindow.boundingBox();
+  assert.ok(desktopWindowSize && desktopWindowSize.width >= 500,
+    "A window launched in the desktop workspace should use a desktop-sized default width.");
   await saveScreenshot("virtual-desktop-desktop-1440x1000.png");
 
   const titlebar = manualGameWindow.locator(".desktop-window-titlebar");
