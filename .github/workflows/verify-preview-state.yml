@@ -772,11 +772,27 @@ jobs:
             });
 
             await page.waitForFunction(() => {
-              const frame = document.querySelector('#activityFrame');
-              const win = frame?.contentWindow;
+              const activityFrame = document.querySelector('#activityFrame');
+              const win = activityFrame?.contentWindow;
+              const deviceFrame = document.querySelector('#deviceFrame');
+              const mockupImage = deviceFrame?.querySelector('.device-mockup__frame');
+              const mockupSettled = deviceFrame?.classList.contains('device-frame--mockup') &&
+                mockupImage?.complete && mockupImage.naturalWidth > 0;
+              const cssFallbackSettled = deviceFrame?.classList.contains('device-frame--css');
+              return win?.__xtmapperTouchPreviewReady === true &&
+                win?.__xtmapperScrollTriggerReady === true &&
+                (mockupSettled || cssFallbackSettled);
+            }, null, { timeout: 30000 });
+
+            // The legacy preview reparents its iframe once the external mockup
+            // image is ready. Wait for that one-time move before acquiring a
+            // Playwright frame locator, otherwise it can reference a detached context.
+            await page.waitForTimeout(150);
+            await page.waitForFunction(() => {
+              const win = document.querySelector('#activityFrame')?.contentWindow;
               return win?.__xtmapperTouchPreviewReady === true &&
                 win?.__xtmapperScrollTriggerReady === true;
-            }, null, { timeout: 20000 });
+            }, null, { timeout: 10000 });
 
             const frame = page.frameLocator('#activityFrame');
             const workspaceScrollbar = await page.locator('.panel-content').evaluate(element => ({

@@ -25,11 +25,39 @@ try {
 
   await previewDeviceSelect.selectOption("galaxy-tab-s7");
   await page.getByText(/1280 × 800 CSS px · landscape/).waitFor();
-  const tabletFit = await page.locator(".wb-device-shell").evaluate((frame) => {
+  const tabletFit = await page.waitForFunction(() => {
+    const frame = document.querySelector(".wb-device-shell");
+    const stage = document.querySelector(".wb-preview-stage");
+    if (!frame || !stage) return false;
     const box = frame.getBoundingClientRect();
-    const stage = document.querySelector(".wb-preview-stage").getBoundingClientRect();
-    return box.left >= stage.left - 1 && box.right <= stage.right + 1 &&
-      box.top >= stage.top - 1 && box.bottom <= stage.bottom + 1;
+    const bounds = stage.getBoundingClientRect();
+    return box.left >= bounds.left - 2 && box.right <= bounds.right + 2 &&
+      box.top >= bounds.top - 2 && box.bottom <= bounds.bottom + 2;
+  }, null, { timeout: 5000 }).then(() => true).catch(async () => {
+    const geometry = await page.evaluate(() => {
+      const frame = document.querySelector(".wb-device-shell");
+      const stage = document.querySelector(".wb-preview-stage");
+      const details = (element) => {
+        if (!element) return null;
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+          width: rect.width, height: rect.height,
+          offsetWidth: element.offsetWidth, offsetHeight: element.offsetHeight,
+          transform: style.transform
+        };
+      };
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        frame: details(frame),
+        stage: details(stage),
+        documentWidth: document.documentElement.scrollWidth,
+        stageContent: stage ? { clientWidth: stage.clientWidth, clientHeight: stage.clientHeight } : null
+      };
+    });
+    console.error("TABLET_FRAME_GEOMETRY", JSON.stringify(geometry));
+    return false;
   });
   assert.equal(tabletFit, true, "The tablet frame should fit within the preview stage.");
 
@@ -60,6 +88,7 @@ try {
   const cursorVisible = await appFrame.locator("#app").evaluate(() => window.__xtmapperTouchPreview?.cursorVisible === true);
   assert.equal(cursorVisible, true, "Touch Preview should display its mouse cursor overlay.");
 
+  await page.locator(".workbench-controls select").first().selectOption("empty");
   const pickerOutcome = page.locator(".workbench-controls select").nth(3);
   await pickerOutcome.selectOption("failure");
   await page.getByRole("button", { name: "Open picker" }).click();

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Search, X, RotateCw } from "lucide-react";
 import { APP_CATALOG, type LaunchableApp } from "../data/AppCatalog";
+import type { AppProfile } from "../data/models/AppProfile";
 
 export type AppPickerOutcome = "success" | "partial" | "empty" | "failure";
 
@@ -21,6 +22,8 @@ interface AppPickerDialogProps {
   config: AppPickerTestConfig;
   retryToken: number;
   onRetry: () => void;
+  profiles: AppProfile[];
+  profileId?: string;
 }
 
 function publishState(phase: string, details: Record<string, unknown> = {}) {
@@ -32,25 +35,34 @@ function publishState(phase: string, details: Record<string, unknown> = {}) {
   }, window.location.origin);
 }
 
-export function AppPickerDialog({ title, onSelect, onClose, config, retryToken, onRetry }: AppPickerDialogProps) {
+export function AppPickerDialog({ title, onSelect, onClose, config, retryToken, onRetry, profiles, profileId }: AppPickerDialogProps) {
   const [query, setQuery] = useState("");
   const [phase, setPhase] = useState<"loading" | "success" | "empty" | "error">("loading");
   const [skeletonVisible, setSkeletonVisible] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
-  const results = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
+  const availableApps = useMemo(() => {
     const catalog = config.outcome === "partial"
       ? APP_CATALOG.slice(0, 3)
       : config.outcome === "empty" || config.outcome === "failure"
         ? []
         : APP_CATALOG;
-    return catalog.filter(app =>
+    const assignedPackages = new Set(
+      profiles
+        .filter(profile => profile.id !== profileId)
+        .map(profile => profile.packageName)
+    );
+    return catalog.filter(app => !assignedPackages.has(app.packageName));
+  }, [profiles, profileId, config.outcome]);
+
+  const results = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    return availableApps.filter(app =>
       !normalized ||
       app.name.toLowerCase().includes(normalized) ||
       app.packageName.toLowerCase().includes(normalized)
     );
-  }, [query, config.outcome]);
+  }, [availableApps, query]);
 
   useEffect(() => {
     let active = true;
@@ -108,13 +120,14 @@ export function AppPickerDialog({ title, onSelect, onClose, config, retryToken, 
           });
           return;
         }
-        const count = config.outcome === "partial" ? 3 : config.outcome === "empty" ? 0 : APP_CATALOG.length;
-        setPhase(count === 0 ? "empty" : "success");
-        publishState(count === 0 ? "empty" : "complete", {
+        const discoveredCount = config.outcome === "partial" ? 3 : config.outcome === "empty" ? 0 : APP_CATALOG.length;
+        const availableCount = availableApps.length;
+        setPhase(availableCount === 0 ? "empty" : "success");
+        publishState(availableCount === 0 ? "empty" : "complete", {
           durationMs: Math.round(performance.now() - startedAt),
           skeletonVisible: visibleSkeleton,
-          discoveredCount: count,
-          availableCount: count
+          discoveredCount,
+          availableCount
         });
       };
 
@@ -131,7 +144,7 @@ export function AppPickerDialog({ title, onSelect, onClose, config, retryToken, 
       window.clearTimeout(discoveryTimer);
       window.clearTimeout(feedbackTimer);
     };
-  }, [config, retryToken]);
+  }, [config, retryToken, availableApps.length]);
 
   const isLoading = phase === "loading";
   const visibleResults = phase === "success" ? results : [];
@@ -152,7 +165,7 @@ export function AppPickerDialog({ title, onSelect, onClose, config, retryToken, 
         <p className="app-picker-phase" role="status" aria-live="polite">
           {isLoading ? (skeletonVisible ? "Discovering available apps…" : "Preparing app discovery…")
             : phase === "error" ? errorMessage
-              : phase === "empty" ? "No sample apps were discovered."
+              : phase === "empty" ? (config.outcome === "empty" ? "No sample apps were discovered." : "All discovered apps are already linked to profiles.")
                 : visibleResults.length + " available apps."}
         </p>
         <div className="app-picker-list" aria-busy={isLoading}>
@@ -165,7 +178,7 @@ export function AppPickerDialog({ title, onSelect, onClose, config, retryToken, 
           {!isLoading && phase === "error" && (
             <div className="app-picker-empty-state"><span>Discovery failed</span><button className="button" type="button" onClick={onRetry}><RotateCw size={14} /> Retry</button></div>
           )}
-          {!isLoading && phase === "empty" && <div className="app-picker-empty-state">No apps are available in this simulated discovery result.</div>}
+          {!isLoading && phase === "empty" && <div className="app-picker-empty-state">{config.outcome === "empty" ? "No apps are available in this simulated discovery result." : "Every discovered app is already linked to another profile."}</div>}
           {!isLoading && phase === "success" && visibleResults.map(app => (
             <button key={app.packageName} type="button" className="app-picker-row" onClick={() => onSelect(app)}>
               <img src={app.image} alt="" loading="lazy" decoding="async" />

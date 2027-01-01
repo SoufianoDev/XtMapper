@@ -96,6 +96,10 @@ export function MainActivity() {
         setPickerMode(current => current ?? "create");
         setPickerRetryToken(current => current + 1);
       } else if (message.action === "cancel" || message.action === "close") {
+        window.parent.postMessage({
+          type: "xtmapper-app-picker-state",
+          phase: message.action === "cancel" ? "cancelled" : "closed"
+        }, window.location.origin);
         setPickerMode(null);
         setAssignProfileId(null);
       }
@@ -408,7 +412,7 @@ export function MainActivity() {
       </AdaptiveNavShell>
       {notice && <div className="prototype-toast" role="status">{notice}</div>}
       <Suspense fallback={null}>
-        {pickerMode && <AppPickerDialog title={pickerMode === "create" ? "Add a game" : "Change assigned app"} onSelect={handleAppSelected} onClose={() => { setPickerMode(null); setAssignProfileId(null); }} config={pickerConfig} retryToken={pickerRetryToken} onRetry={() => setPickerRetryToken(current => current + 1)} />}
+        {pickerMode && <AppPickerDialog title={pickerMode === "create" ? "Add a game" : "Change assigned app"} onSelect={handleAppSelected} onClose={() => { window.parent !== window && window.parent.postMessage({ type: "xtmapper-app-picker-state", phase: "cancelled" }, window.location.origin); setPickerMode(null); setAssignProfileId(null); }} config={pickerConfig} retryToken={pickerRetryToken} onRetry={() => setPickerRetryToken(current => current + 1)} profiles={profiles} profileId={assignProfileId ?? undefined} />}
         {editorProfile && <KeymapEditor profile={editorProfile} onSave={saveKeymap} onClose={() => setEditorProfile(null)} />}
       </Suspense>
     </>
