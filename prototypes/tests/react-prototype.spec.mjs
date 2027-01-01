@@ -45,7 +45,7 @@ try {
   await gameWindow.waitFor();
 
   await page.getByRole("button", { name: "Exit Virtual Desktop" }).first().click();
-  await page.getByRole("heading", { name: "Virtual Desktop" }).waitFor();
+  await page.getByRole("heading", { name: "Virtual Desktop", exact: true }).waitFor();
   assert.deepEqual(errors, [], "The prototype raised browser page errors.");
   process.stdout.write("React prototype smoke tests passed.\n");
 } finally {
