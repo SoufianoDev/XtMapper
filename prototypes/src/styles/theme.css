@@ -639,10 +639,10 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--color-prim
 .desktop-unsupported p { max-width: 500px; margin: 0; font-size: 13px; line-height: 1.5; }
 
 /* Prototype Workbench */
-.workbench { min-height: 100vh; display: flex; flex-direction: column; background: #0d0f13; }
+.workbench { height: 100vh; min-height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: #0d0f13; }
 .workbench-header { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 0 20px; border-bottom: 1px solid var(--color-outline); background: #15171c; }
-.workbench-layout { display: grid; grid-template-columns: minmax(0,1fr) 330px; flex: 1; min-height: 0; }
-.device-preview-panel { min-width: 0; display: flex; flex-direction: column; }
+.workbench-layout { display: grid; grid-template-columns: minmax(0,1fr) 330px; flex: 1; min-height: 0; height: calc(100vh - 64px); overflow: hidden; }
+.device-preview-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .preview-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 62px; padding: 10px 22px; border-bottom: 1px solid rgba(255,255,255,.06); }
 .preview-toolbar > div:first-child { display: flex; flex-direction: column; gap: 4px; }
 .preview-toolbar strong { font-size: 13px; }
@@ -724,8 +724,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--color-prim
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  min-height: 500px;
-  height: clamp(500px, calc(100vh - 176px), 980px);
+  min-height: 0;
+  height: auto;
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -955,11 +955,12 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--color-prim
 .touch-preview-dragging { cursor: grabbing; }
 @media (max-width: 900px) {
   .workbench-layout { grid-template-columns: minmax(0,1fr) 286px; }
-  .wb-preview-stage { min-height: 480px; height: clamp(480px, calc(100vh - 174px), 820px); }
+  .wb-preview-stage { min-height: 0; height: clamp(280px, calc(100vh - 174px), 820px); }
 }
 @media (max-width: 720px) {
-  .workbench-layout { display: flex; flex-direction: column; }
-  .device-preview-panel { min-height: 0; }
+  .workbench { height: auto; min-height: 100vh; overflow: visible; }
+  .workbench-layout { display: flex; flex-direction: column; height: auto; overflow: visible; }
+  .device-preview-panel { min-height: 0; overflow: visible; }
   .wb-preview-stage { flex: none; width: 100%; height: min(68vh, 660px); min-height: 440px; }
   .workbench-controls { max-height: none; border-left: 0; border-top: 1px solid var(--color-outline); }
   .workbench-header { flex-wrap: wrap; min-height: 58px; padding: 8px 12px; }
