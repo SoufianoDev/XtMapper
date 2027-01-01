@@ -49,7 +49,7 @@ function loadSimulatorState(): SimulatorState {
 
 export function PrototypeWorkbench() {
   const [simulator, setSimulator] = useState<SimulatorState>(loadSimulatorState);
-  const [deviceId, setDeviceId] = useState(DEVICES[0].id);
+  const [deviceId, setDeviceId] = useState(DEVICES[0]?.id ?? "galaxy-s26-ultra");
   const [landscape, setLandscape] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(true);
   const [scale, setScale] = useState(0.58);
