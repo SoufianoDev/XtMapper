@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { AppWindow, BatteryFull, ChevronDown, Files, Maximize2, Minimize2, Monitor, MoreHorizontal, Power, Settings, Wifi, X } from "lucide-react";
-import { APP_CATALOG } from "../data/AppCatalog";
+import { APP_CATALOG, type LaunchableApp } from "../data/AppCatalog";
 import type { AppProfile } from "../data/models/AppProfile";
 import type { DesktopWindowState, WindowBounds } from "./DesktopWindowState";
 import { bringWindowToFront, createDesktopWindow, toggleWindowMaximize } from "./DesktopWindowController";
@@ -11,6 +11,7 @@ interface VirtualDesktopActivityProps {
   onClose: () => void;
   onLog: (message: string, level?: "info" | "warning" | "error") => void;
   onEditProfile: (profile: AppProfile) => void;
+  initialApp?: LaunchableApp | null;
 }
 
 interface WindowGesture {
@@ -24,7 +25,7 @@ interface WindowGesture {
 
 const DEFAULT_WORKSPACE: WindowBounds = { x: 0, y: 0, width: 1100, height: 720 };
 
-export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, onEditProfile }: VirtualDesktopActivityProps) {
+export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, onEditProfile, initialApp = null }: VirtualDesktopActivityProps) {
   const [windows, setWindows] = useState<DesktopWindowState[]>([]);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [startMenuOpen, setStartMenuOpen] = useState(true);
@@ -36,6 +37,7 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
   const workspaceRef = useRef<HTMLDivElement>(null);
   const workspaceSize = useRef({ width: 1100, height: 720 });
   const gestureRef = useRef<WindowGesture | null>(null);
+  const initialAppOpened = useRef(false);
   const gestureStarter = useRef<((event: ReactPointerEvent, item: DesktopWindowState, mode: "move" | "resize") => void) | null>(null);
 
   const supported = androidApi >= 31;
@@ -82,8 +84,8 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
           ...window,
           bounds: {
             ...window.bounds,
-            width: Math.max(340, Math.min(workspaceSize.current.width, gesture.startBounds.width + dx)),
-            height: Math.max(240, Math.min(workspaceSize.current.height, gesture.startBounds.height + dy))
+            width: Math.max(Math.min(260, workspaceSize.current.width), Math.min(workspaceSize.current.width, gesture.startBounds.width + dx)),
+            height: Math.max(Math.min(220, workspaceSize.current.height), Math.min(workspaceSize.current.height, gesture.startBounds.height + dy))
           }
         };
       }));
@@ -125,7 +127,9 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
 
   const focusWindow = (windowId: string) => {
     setFocusedId(windowId);
-    setWindows(current => bringWindowToFront(current, windowId));
+    setWindows(current => bringWindowToFront(current, windowId).map(window =>
+      window.id === windowId ? window : { ...window, lastInput: "Input released after focus changed" }
+    ));
     setStartMenuOpen(false);
   };
 
@@ -137,8 +141,8 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
     }
     const id = globalThis.crypto?.randomUUID?.() ?? "desktop-window-" + Date.now();
     const size = workspaceSize.current;
-    const width = Math.min(560, Math.max(360, size.width - 36));
-    const height = Math.min(430, Math.max(260, size.height - 90));
+    const width = Math.min(560, Math.max(260, size.width - 24));
+    const height = Math.min(430, Math.max(220, size.height - 72));
     const offset = (windows.length % 5) * 28;
     const assignedProfile = profiles.find(profile => profile.packageName === app.packageName && profile.enabled);
     const next = createDesktopWindow(
@@ -159,20 +163,34 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
     onLog("Virtual Desktop: opened " + app.name);
   };
 
+  useEffect(() => {
+    if (!initialApp || initialAppOpened.current) return;
+    initialAppOpened.current = true;
+    openApp(initialApp);
+  }, [initialApp]);
+
   const updateWindow = (windowId: string, patch: Partial<DesktopWindowState>) => {
     setWindows(current => current.map(window => window.id === windowId ? { ...window, ...patch } : window));
   };
 
   const closeWindow = (windowId: string) => {
     const item = windows.find(window => window.id === windowId);
-    setWindows(current => current.filter(window => window.id !== windowId));
-    if (focusedId === windowId) setFocusedId(null);
+    const remaining = windows.filter(window => window.id !== windowId);
+    setWindows(remaining);
+    if (focusedId === windowId) {
+      const nextFocus = remaining.filter(window => !window.minimized).sort((a, b) => a.zIndex - b.zIndex).at(-1);
+      setFocusedId(nextFocus?.id ?? null);
+    }
     if (item) onLog("Virtual Desktop: closed " + item.title);
   };
 
   const minimizeWindow = (windowId: string) => {
-    updateWindow(windowId, { minimized: true });
-    if (focusedId === windowId) setFocusedId(null);
+    const next = windows.map(window => window.id === windowId ? { ...window, minimized: true, lastInput: "Input released after window minimized" } : window);
+    setWindows(next);
+    if (focusedId === windowId) {
+      const nextFocus = next.filter(window => !window.minimized).sort((a, b) => a.zIndex - b.zIndex).at(-1);
+      setFocusedId(nextFocus?.id ?? null);
+    }
   };
 
   const maximizeWindow = (windowId: string) => {
@@ -379,7 +397,6 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
         </div>
         <div className="taskbar-clock"><span>{clock.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span><small>{clock.toLocaleDateString()}</small></div>
       </footer>
-      <button className="desktop-back-button" type="button" onClick={onClose}>Exit Virtual Desktop</button>
     </div>
   );
 }

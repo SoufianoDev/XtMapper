@@ -24,6 +24,7 @@ export function MainActivity() {
   const [destination, setDestination] = useState<DestinationId>("Status");
   const [serviceRunning, setServiceRunning] = useState(false);
   const [desktopOpen, setDesktopOpen] = useState(false);
+  const [desktopInitialApp, setDesktopInitialApp] = useState<LaunchableApp | null>(null);
   const [editorProfile, setEditorProfile] = useState<AppProfile | null>(null);
   const [pickerMode, setPickerMode] = useState<PickerMode | null>(null);
   const [assignProfileId, setAssignProfileId] = useState<string | null>(null);
@@ -218,13 +219,38 @@ export function MainActivity() {
     if (patch.useVirtualDesktop !== undefined) addLog("Launch profiles in Virtual Desktop " + (patch.useVirtualDesktop ? "enabled" : "disabled"));
   };
 
+  const launchProfile = (profile: AppProfile) => {
+    if (state.permissions.androidApi < 31) {
+      showNotice("Virtual Desktop requires Android 12 (API 31) or newer.");
+      addLog("Launch blocked: Virtual Desktop is unavailable on this API level", "warning");
+      return;
+    }
+    selectProfile(profile.id);
+    if (!state.settings.useVirtualDesktop && !window.confirm(
+      "The browser cannot launch an installed Android package. Open this app in the Virtual Desktop browser simulation?"
+    )) return;
+
+    const app: LaunchableApp = {
+      name: profile.name,
+      packageName: profile.packageName,
+      image: profile.image
+    };
+    setDesktopInitialApp(app);
+    setDesktopOpen(true);
+    addLog("Launching " + profile.name + " in the Virtual Desktop simulation");
+  };
+
   if (desktopOpen) {
     return (
       <>
         <VirtualDesktopActivity
           profiles={profiles}
           androidApi={state.permissions.androidApi}
-          onClose={() => setDesktopOpen(false)}
+          initialApp={desktopInitialApp}
+          onClose={() => {
+            setDesktopOpen(false);
+            setDesktopInitialApp(null);
+          }}
           onLog={addLog}
           onEditProfile={profile => setEditorProfile(profile)}
         />
@@ -259,6 +285,7 @@ export function MainActivity() {
         selectedId={state.selectedId}
         onAdd={openCreatePicker}
         onSelect={selectProfile}
+        onLaunch={launchProfile}
         onEdit={profile => setEditorProfile(profile)}
         onRename={rename}
         onAssign={openAssignPicker}

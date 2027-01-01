@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, MoreVertical, Pencil, Plus, Power, Trash2 } from "lucide-react";
+import { Check, MoreVertical, Pencil, Play, Plus, Power, Trash2 } from "lucide-react";
 import type { AppProfile } from "../data/models/AppProfile";
 
 interface ProfilesScreenProps {
@@ -7,6 +7,7 @@ interface ProfilesScreenProps {
   selectedId: string;
   onAdd: () => void;
   onSelect: (id: string) => void;
+  onLaunch: (profile: AppProfile) => void;
   onEdit: (profile: AppProfile) => void;
   onRename: (profile: AppProfile) => void;
   onAssign: (profile: AppProfile) => void;
@@ -58,7 +59,8 @@ export function ProfilesScreen(props: ProfilesScreenProps) {
                 </div>
                 <div className="profile-name">Profile · {profile.profileName}</div>
                 <div className="profile-actions-row">
-                  <button className="button primary" type="button" onClick={() => props.onSelect(profile.id)}>{selected ? "Selected" : "Select"}</button>
+                  <button className="button" type="button" onClick={() => props.onSelect(profile.id)}>{selected ? "Selected" : "Select"}</button>
+                  <button className="button tonal" type="button" disabled={!profile.enabled} onClick={() => props.onLaunch(profile)}><Play size={14} /> Launch</button>
                   <button className="icon-button" type="button" aria-label="Edit keymap" title="Edit keymap" onClick={() => props.onEdit(profile)}><Pencil size={16} /></button>
                   <details className="profile-menu">
                     <summary aria-label="Profile actions"><MoreVertical size={17} /></summary>
