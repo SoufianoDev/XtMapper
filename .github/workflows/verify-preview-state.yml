@@ -1454,8 +1454,44 @@ jobs:
             if (!changeSearchBox) throw new Error('Change assigned app search is not visible.');
             await verifyDialogCursorAt(centerOf(changeSearchBox), 'Change assigned app search');
             await verifyDialogCursorLayerTopmost(centerOf(changeSearchBox), 'Change assigned app search');
-            await frame.locator('#appPickerList .app-picker-row').first().waitFor({ state: 'visible', timeout: 15000 });
-            await frame.locator('#appPickerList .app-picker-row').first().click();
+            const changedAppRow = frame.locator('#appPickerList .app-picker-row').first();
+            try {
+              await changedAppRow.waitFor({ state: 'visible', timeout: 15000 });
+            } catch (error) {
+              const diagnostics = await frame.locator('#dialog').evaluate(dialog => {
+                const list = dialog.querySelector('#appPickerList');
+                const status = dialog.querySelector('#appPickerStatus');
+                let stateSnapshot = null;
+                try {
+                  stateSnapshot = {
+                    libraryScenario: state.libraryScenario,
+                    gameCount: state.games.length,
+                    visibleGameCount: games().length,
+                    activeProfileId,
+                    selectedProfileForPicker,
+                    pickerConfig: appPickerTestConfig,
+                    registered: getAddedPackageRecords(),
+                    availableForChange: getAvailableAppCatalog(
+                      APP_CATALOG,
+                      'change',
+                      selectedProfileForPicker
+                    ).map(app => app.packageName)
+                  };
+                } catch (diagnosticError) {
+                  stateSnapshot = { error: String(diagnosticError) };
+                }
+                return {
+                  title: dialog.querySelector('#dialogTitle')?.textContent,
+                  status: status?.textContent,
+                  listText: list?.innerText,
+                  rowCount: list?.querySelectorAll('.app-picker-row').length,
+                  loading: list?.getAttribute('aria-busy'),
+                  stateSnapshot
+                };
+              });
+              throw new Error('Change-assigned-app picker diagnostics: ' + JSON.stringify(diagnostics));
+            }
+            await changedAppRow.click();
             await page.waitForFunction(() => {
               const document = window.document.querySelector('#activityFrame')?.contentDocument;
               const layer = document?.querySelector('.touch-preview-cursor-layer');
