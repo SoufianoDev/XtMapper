@@ -187,6 +187,9 @@ export function DevicePreview({ device, viewport, orientation, stageSize, iframe
           <img className="wb-frame-image" src={image.src} alt="" draggable={false} decoding="async" />
         )}
       </div>
+      {!isMockup && imageFailed && (
+        <span className="wb-frame-fallback-label" role="status">Device artwork unavailable · CSS frame active</span>
+      )}
     </div>
   );
 }

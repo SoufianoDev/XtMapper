@@ -601,3 +601,30 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--color-prim
   transform: translateY(-50%);
   border-radius: 0 12px 12px 0;
 }
+
+.preview-footer { flex-wrap: wrap; }
+.wb-frame-fallback-label {
+  position: absolute;
+  z-index: 5;
+  top: 9px;
+  left: 50%;
+  max-width: calc(100% - 16px);
+  transform: translateX(-50%);
+  overflow: hidden;
+  padding: 5px 9px;
+  border: 1px solid rgba(232,189,118,.26);
+  border-radius: 999px;
+  color: #e8bd76;
+  background: rgba(12,14,18,.94);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.wb-frame-source {
+  color: var(--color-subtle);
+  font-size: 10px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.wb-frame-source:hover { color: var(--color-text); text-decoration: underline; }

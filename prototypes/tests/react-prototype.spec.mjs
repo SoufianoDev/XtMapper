@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
 const BASE_URL = process.env.PROTOTYPE_URL || "http://127.0.0.1:4173/";
+const MOCKUP_FIXTURE = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="900" viewBox="0 0 420 900"><rect x="5" y="5" width="410" height="890" rx="44" fill="#16191f" stroke="#69717d" stroke-width="10"/><rect x="28" y="30" width="364" height="840" rx="30" fill="#090b0f"/></svg>`;
+let mockupShouldFail = false;
 const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
 const page = await context.newPage();
@@ -9,6 +11,18 @@ const errors = [];
 page.on("pageerror", error => errors.push(error.message));
 
 try {
+  await page.route("https://www.webmobilefirst.com/img/mockups/**", async route => {
+    if (mockupShouldFail) {
+      await route.abort("failed");
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "image/svg+xml",
+      body: MOCKUP_FIXTURE
+    });
+  });
+
   await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
   await page.getByText("XtMapper Workbench").waitFor();
 
@@ -18,8 +32,25 @@ try {
   await appFrame.getByText("Call of Duty: Mobile").first().waitFor();
 
   const previewDeviceSelect = page.getByRole("combobox", { name: "Preview device" });
+  await page.locator(".wb-frame-image").waitFor({ state: "visible" });
+  const initialMockupLoaded = await page.waitForFunction(() => {
+    const image = document.querySelector(".wb-frame-image");
+    return image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
+  }, null, { timeout: 5000 }).then(() => true).catch(() => false);
+  assert.equal(initialMockupLoaded, true, "The selected device mockup should render when its image is available.");
+
+  await appFrame.locator("#app").evaluate(() => {
+    window.__xtmapperFrameContinuityMarker = "same-activity-document";
+  });
+  mockupShouldFail = true;
   await previewDeviceSelect.selectOption("samsung-s24");
   await page.getByTestId("device-frame").waitFor();
+  await page.locator('[data-testid="device-frame"][data-frame-fallback="asset-unavailable"]').waitFor();
+  const frameContinuity = await appFrame.locator("#app").evaluate(() =>
+    window.__xtmapperFrameContinuityMarker
+  );
+  assert.equal(frameContinuity, "same-activity-document",
+    "The embedded Activity must not reload when a mockup image fails and CSS fallback is used.");
   await page.getByRole("button", { name: "Rotate device" }).click();
   await page.getByText(/780 × 360 CSS px · landscape/).waitFor();
 
@@ -140,19 +171,116 @@ try {
   await page.getByRole("button", { name: "Save keymap" }).click();
   await page.getByText("Keymap saved in browser storage.").waitFor();
 
-  await page.getByRole("button", { name: "Virtual Desktop" }).click();
-  await page.getByRole("button", { name: "Open Virtual Desktop" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const profileCard = page.locator(".profile-card").filter({ hasText: "Prototype QA profile" }).first();
+  page.once("dialog", dialog => dialog.accept());
+  await profileCard.getByRole("button", { name: "Launch", exact: true }).click();
   await page.locator(".virtual-desktop").waitFor();
-  await page.getByRole("button", { name: /Call of Duty: Mobile/ }).first().click();
 
   const gameWindow = page.getByRole("region", { name: "Call of Duty: Mobile window" });
   await gameWindow.waitFor();
+  const fitsWorkspace = () => page.evaluate(() => {
+    const windowElement = document.querySelector(".desktop-window");
+    const workspace = document.querySelector(".desktop-workspace");
+    if (!windowElement || !workspace) return false;
+    const frame = windowElement.getBoundingClientRect();
+    const area = workspace.getBoundingClientRect();
+    return frame.left >= area.left - 1 && frame.top >= area.top - 1 &&
+      frame.right <= area.right + 1 && frame.bottom <= area.bottom + 1;
+  });
+  assert.equal(await fitsWorkspace(), true,
+    "A profile launched directly into Virtual Desktop must fit the measured mobile workspace.");
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  const resizedWorkspaceFit = await page.waitForFunction(() => {
+    const windowElement = document.querySelector(".desktop-window");
+    const workspace = document.querySelector(".desktop-workspace");
+    if (!windowElement || !workspace) return false;
+    const frame = windowElement.getBoundingClientRect();
+    const area = workspace.getBoundingClientRect();
+    return frame.left >= area.left - 1 && frame.top >= area.top - 1 &&
+      frame.right <= area.right + 1 && frame.bottom <= area.bottom + 1;
+  }, null, { timeout: 5000 }).then(() => true).catch(() => false);
+  assert.equal(resizedWorkspaceFit, true,
+    "Existing Virtual Desktop windows must be clamped when the browser viewport shrinks.");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    "Virtual Desktop must not create horizontal page overflow on a narrow phone.");
+
   await gameWindow.getByRole("button", { name: "Minimize window" }).click();
-  await page.getByRole("button", { name: /Call of Duty: Mobile/ }).last().click();
+  await gameWindow.waitFor({ state: "detached" });
+  await page.locator(".taskbar-window").filter({ hasText: "Call of Duty: Mobile" }).click();
   await gameWindow.waitFor();
 
-  await page.getByRole("button", { name: "Exit Virtual Desktop" }).first().click();
+  await gameWindow.getByRole("button", { name: "Minimize window" }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByRole("button", { name: /Call of Duty: Mobile/ }).first().click();
+  await gameWindow.waitFor();
+  assert.equal(await page.locator(".desktop-window").count(), 1,
+    "Launching a minimized app again must restore its existing window, not create a duplicate.");
+
+  await page.getByRole("button", { name: "Exit Virtual Desktop" }).click();
+  await page.getByRole("heading", { name: "Profiles", exact: true }).waitFor();
+
+  await page.getByRole("button", { name: "Virtual Desktop", exact: true }).click();
   await page.getByRole("heading", { name: "Virtual Desktop", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Open Virtual Desktop" }).click();
+  await page.locator(".virtual-desktop").waitFor();
+  await page.getByRole("button", { name: /Call of Duty: Mobile/ }).first().click();
+  const manualGameWindow = page.getByRole("region", { name: "Call of Duty: Mobile window" });
+  await manualGameWindow.waitFor();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
+  const titlebar = manualGameWindow.locator(".desktop-window-titlebar");
+  const titlebarBox = await titlebar.boundingBox();
+  assert.ok(titlebarBox, "The Virtual Desktop titlebar should be visible.");
+  const initialWindowBox = await manualGameWindow.boundingBox();
+  await page.mouse.move(titlebarBox.x + titlebarBox.width / 2, titlebarBox.y + titlebarBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(titlebarBox.x + titlebarBox.width / 2 + 48, titlebarBox.y + titlebarBox.height / 2 + 32);
+  await page.mouse.up();
+  const movedWindowBox = await manualGameWindow.boundingBox();
+  assert.ok(movedWindowBox && initialWindowBox && movedWindowBox.x > initialWindowBox.x,
+    "Dragging the titlebar should move the window.");
+
+  const resizeHandle = manualGameWindow.getByRole("button", { name: "Resize window" });
+  const resizeBox = await resizeHandle.boundingBox();
+  assert.ok(resizeBox, "The window resize handle should be visible.");
+  const beforeResize = await manualGameWindow.boundingBox();
+  await page.mouse.move(resizeBox.x + resizeBox.width / 2, resizeBox.y + resizeBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(resizeBox.x + resizeBox.width / 2 + 48, resizeBox.y + resizeBox.height / 2 + 36);
+  await page.mouse.up();
+  const afterResize = await manualGameWindow.boundingBox();
+  assert.ok(afterResize && beforeResize &&
+    afterResize.width > beforeResize.width && afterResize.height > beforeResize.height,
+    "Dragging the resize handle should enlarge the window.");
+
+  await manualGameWindow.getByRole("button", { name: "Maximize window" }).click();
+  const maximizedFit = await page.evaluate(() => {
+    const windowElement = document.querySelector(".desktop-window");
+    const workspace = document.querySelector(".desktop-workspace");
+    if (!windowElement || !workspace) return false;
+    const frame = windowElement.getBoundingClientRect();
+    const area = workspace.getBoundingClientRect();
+    return Math.abs(frame.left - area.left) < 1 && Math.abs(frame.top - area.top) < 1 &&
+      Math.abs(frame.width - area.width) < 1 && Math.abs(frame.height - area.height) < 1;
+  });
+  assert.equal(maximizedFit, true, "Maximize should fill the Virtual Desktop workspace.");
+  await manualGameWindow.getByRole("button", { name: "Restore window" }).click();
+
+  await manualGameWindow.getByRole("button", { name: "Toggle fullscreen" }).click();
+  await manualGameWindow.evaluate(element => {
+    if (!element.classList.contains("fullscreen")) throw new Error("Fullscreen state was not applied.");
+  });
+  await page.keyboard.press("Escape");
+  await manualGameWindow.waitFor({ state: "visible" });
+  await manualGameWindow.evaluate(element => {
+    if (element.classList.contains("fullscreen")) throw new Error("Escape should restore a fullscreen window.");
+  });
+
+  await page.getByRole("button", { name: "Exit Virtual Desktop" }).click();
+  await page.getByRole("heading", { name: "Virtual Desktop", exact: true }).waitFor();
+  await page.setViewportSize({ width: 1440, height: 1000 });
 
   const remainingDestinations = [
     ["Hardware", "HardwareScreen"],

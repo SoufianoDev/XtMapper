@@ -160,7 +160,7 @@ export function AppPickerDialog({ title, onSelect, onClose, config, retryToken, 
         </header>
         <label className="search-field">
           <Search size={17} />
-          <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search app name or package" autoFocus disabled={isLoading} />
+          <input aria-label="Search app name or package" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search app name or package" autoFocus disabled={isLoading} />
         </label>
         <p className="app-picker-phase" role="status" aria-live="polite">
           {isLoading ? (skeletonVisible ? "Discovering available apps…" : "Preparing app discovery…")

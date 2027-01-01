@@ -379,6 +379,7 @@ export function PrototypeWorkbench() {
           <div className="preview-footer">
             <span className="pill success">Live interaction</span>
             <span className="muted">Drag inside the screen to test touch scrolling. Android-only APIs remain simulated.</span>
+            {device.mockup && <a className="muted wb-frame-source" href={device.mockup.sourcePageUrl} target="_blank" rel="noreferrer">Device frame source · Mobile FIRST</a>}
           </div>
         </main>
 

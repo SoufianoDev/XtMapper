@@ -34,7 +34,7 @@ export function ProfilesScreen(props: ProfilesScreenProps) {
         <button className="button primary" type="button" onClick={props.onAdd}><Plus size={17} /> Add game</button>
       </div>
       <label className="search-field profiles-search">
-        <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search games, package names or profiles" />
+        <input aria-label="Search profiles" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search games, package names or profiles" />
       </label>
       {filtered.length === 0 ? (
         <div className="empty-state profile-empty">
@@ -50,7 +50,7 @@ export function ProfilesScreen(props: ProfilesScreenProps) {
             return (
               <article className={"profile-card" + (selected ? " selected" : "") + (!profile.enabled ? " disabled" : "")} key={profile.id}>
                 <div className="profile-card-top">
-                  <img src={profile.image} alt="" loading="lazy" />
+                  <img src={profile.image} alt="" loading="lazy" decoding="async" />
                   <div className="profile-card-copy">
                     <strong>{profile.name}</strong><small>{profile.packageName}</small>
                     <span className={"pill " + (profile.enabled ? "success" : "")}>{profile.enabled ? "Enabled" : "Disabled"}</span>

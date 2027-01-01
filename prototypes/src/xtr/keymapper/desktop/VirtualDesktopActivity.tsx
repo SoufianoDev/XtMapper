@@ -25,6 +25,26 @@ interface WindowGesture {
 
 const DEFAULT_WORKSPACE: WindowBounds = { x: 0, y: 0, width: 1100, height: 720 };
 
+function clampWindowBounds(bounds: WindowBounds, workspace: WindowBounds): WindowBounds {
+  const workspaceWidth = Math.max(1, workspace.width);
+  const workspaceHeight = Math.max(1, workspace.height);
+  const width = Math.max(Math.min(260, workspaceWidth), Math.min(workspaceWidth, bounds.width));
+  const height = Math.max(Math.min(220, workspaceHeight), Math.min(workspaceHeight, bounds.height));
+  return {
+    x: Math.min(Math.max(0, workspaceWidth - width), Math.max(0, bounds.x)),
+    y: Math.min(Math.max(0, workspaceHeight - height), Math.max(0, bounds.y)),
+    width,
+    height
+  };
+}
+
+function sameBounds(left: WindowBounds, right: WindowBounds): boolean {
+  return left.x === right.x &&
+    left.y === right.y &&
+    left.width === right.width &&
+    left.height === right.height;
+}
+
 export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, onEditProfile, initialApp = null }: VirtualDesktopActivityProps) {
   const [windows, setWindows] = useState<DesktopWindowState[]>([]);
   const [focusedId, setFocusedId] = useState<string | null>(null);
@@ -35,7 +55,7 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
   const [wallpaper, setWallpaper] = useState("aurora");
   const [clock, setClock] = useState(() => new Date());
   const workspaceRef = useRef<HTMLDivElement>(null);
-  const workspaceSize = useRef({ width: 1100, height: 720 });
+  const workspaceSize = useRef({ width: DEFAULT_WORKSPACE.width, height: DEFAULT_WORKSPACE.height });
   const gestureRef = useRef<WindowGesture | null>(null);
   const initialAppOpened = useRef(false);
   const gestureStarter = useRef<((event: ReactPointerEvent, item: DesktopWindowState, mode: "move" | "resize") => void) | null>(null);
@@ -54,7 +74,37 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
     const observer = new ResizeObserver(entries => {
       const bounds = entries[0]?.contentRect;
       if (!bounds) return;
-      workspaceSize.current = { width: bounds.width, height: bounds.height };
+      const size = {
+        width: Math.max(1, bounds.width),
+        height: Math.max(1, bounds.height)
+      };
+      workspaceSize.current = size;
+      const workspace = { x: 0, y: 0, ...size };
+
+      setWindows(current => {
+        let changed = false;
+        const next = current.map(window => {
+          const nextBounds = window.maximized || window.fullscreen
+            ? workspace
+            : clampWindowBounds(window.bounds, workspace);
+          const nextRestoreBounds = window.restoreBounds
+            ? clampWindowBounds(window.restoreBounds, workspace)
+            : null;
+          if (sameBounds(window.bounds, nextBounds) &&
+              (window.restoreBounds === null
+                ? nextRestoreBounds === null
+                : nextRestoreBounds !== null && sameBounds(window.restoreBounds, nextRestoreBounds))) {
+            return window;
+          }
+          changed = true;
+          return {
+            ...window,
+            bounds: nextBounds,
+            restoreBounds: nextRestoreBounds
+          };
+        });
+        return changed ? next : current;
+      });
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -134,26 +184,32 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
   };
 
   const openApp = (app: typeof APP_CATALOG[number]) => {
-    const existing = windows.find(window => window.packageName === app.packageName && !window.minimized);
+    const existing = windows.find(window => window.packageName === app.packageName);
     if (existing) {
       focusWindow(existing.id);
       return;
     }
+    const measuredWorkspace = workspaceRef.current?.getBoundingClientRect();
+    if (measuredWorkspace && measuredWorkspace.width > 0 && measuredWorkspace.height > 0) {
+      workspaceSize.current = {
+        width: measuredWorkspace.width,
+        height: measuredWorkspace.height
+      };
+    }
     const id = globalThis.crypto?.randomUUID?.() ?? "desktop-window-" + Date.now();
     const size = workspaceSize.current;
-    const width = Math.min(560, Math.max(260, size.width - 24));
-    const height = Math.min(430, Math.max(220, size.height - 72));
+    const width = Math.max(1, Math.min(560, size.width - 24));
+    const height = Math.max(1, Math.min(430, size.height - 72));
     const offset = (windows.length % 5) * 28;
+    const maxX = Math.max(0, size.width - width);
+    const maxY = Math.max(0, size.height - height);
+    const x = Math.min(maxX, Math.max(0, (size.width - width) / 2 + offset));
+    const y = Math.min(maxY, Math.max(0, (size.height - height) / 2 + offset));
     const assignedProfile = profiles.find(profile => profile.packageName === app.packageName && profile.enabled);
     const next = createDesktopWindow(
       id,
       { packageName: app.packageName, title: app.name, icon: app.image },
-      {
-        x: Math.max(12, (size.width - width) / 2 + offset),
-        y: Math.max(12, (size.height - height) / 2 + offset),
-        width,
-        height
-      },
+      { x, y, width, height },
       Math.max(0, ...windows.map(window => window.zIndex)) + 1,
       assignedProfile?.id ?? null
     );
@@ -273,7 +329,7 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
           return (
             <section
               key={window.id}
-              className={"desktop-window" + (active ? " focused" : "") + (window.fullscreen ? " fullscreen" : "")}
+              className={"desktop-window" + (active ? " focused" : "") + (window.maximized ? " maximized" : "") + (window.fullscreen ? " fullscreen" : "")}
               style={boundsStyle}
               onPointerDown={() => focusWindow(window.id)}
               onKeyDown={event => {
@@ -284,10 +340,10 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
               aria-label={window.title + " window"}
             >
               <header className="desktop-window-titlebar" onPointerDown={event => gestureStarter.current?.(event, window, "move")}>
-                <div className="desktop-window-app"><img src={window.icon} alt="" /><strong>{window.title}</strong></div>
+                <div className="desktop-window-app"><img src={window.icon} alt="" loading="lazy" decoding="async" /><strong>{window.title}</strong></div>
                 <div className="desktop-window-actions" onPointerDown={event => event.stopPropagation()}>
                   <button type="button" title="Minimize" aria-label="Minimize window" onClick={() => minimizeWindow(window.id)}><Minimize2 size={14} /></button>
-                  <button type="button" title={window.maximized ? "Restore" : "Maximize"} aria-label="Maximize window" onClick={() => maximizeWindow(window.id)}><Maximize2 size={14} /></button>
+                  <button type="button" title={window.maximized ? "Restore" : "Maximize"} aria-label={window.maximized ? "Restore window" : "Maximize window"} onClick={() => maximizeWindow(window.id)}><Maximize2 size={14} /></button>
                   <button type="button" title="Fullscreen" aria-label="Toggle fullscreen" onClick={() => toggleFullscreen(window.id)}><AppWindow size={14} /></button>
                   <button type="button" title="Close" aria-label="Close window" onClick={() => closeWindow(window.id)}><X size={15} /></button>
                 </div>
@@ -349,7 +405,7 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
               <div className="start-menu-heading">Applications</div>
               {APP_CATALOG.map(app => (
                 <button type="button" key={app.packageName} onClick={() => openApp(app)}>
-                  <img src={app.image} alt="" /><span>{app.name}</span>
+                  <img src={app.image} alt="" loading="lazy" decoding="async" /><span>{app.name}</span>
                 </button>
               ))}
             </div>
@@ -358,7 +414,7 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
               <div>
                 {APP_CATALOG.map(app => (
                   <button type="button" key={app.packageName} onClick={() => openApp(app)}>
-                    <img src={app.image} alt="" /><span>{app.name}</span>
+                    <img src={app.image} alt="" loading="lazy" decoding="async" /><span>{app.name}</span>
                   </button>
                 ))}
               </div>
@@ -368,7 +424,7 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
 
         {settingsOpen && (
           <div className="desktop-settings-panel">
-            <div className="row"><strong>Desktop settings</strong><span className="spacer" /><button className="icon-button" type="button" onClick={() => setSettingsOpen(false)}><X size={16} /></button></div>
+            <div className="row"><strong>Desktop settings</strong><span className="spacer" /><button className="icon-button" type="button" aria-label="Close desktop settings" onClick={() => setSettingsOpen(false)}><X size={16} /></button></div>
             <label className="field-label">Wallpaper
               <select className="field" value={wallpaper} onChange={event => setWallpaper(event.target.value)}>
                 <option value="aurora">Aurora</option><option value="graphite">Graphite</option><option value="plum">Plum</option>
@@ -383,15 +439,15 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
 
       <footer className="desktop-taskbar">
         <button className={"desktop-start-button " + (startMenuOpen ? "active" : "")} type="button" onClick={() => setStartMenuOpen(open => !open)}><ChevronDown size={16} /> Start</button>
-        <button className="taskbar-system-button" type="button" title="Minimize all windows" onClick={() => { setWindows(current => current.map(window => ({ ...window, minimized: true }))); setFocusedId(null); }}><Minimize2 size={16} /></button>
-        <button className="taskbar-system-button" type="button" title="Refresh running tasks" onClick={() => onLog("Virtual Desktop: refreshed task list")}><MoreHorizontal size={16} /></button>
+        <button className="taskbar-system-button" type="button" title="Minimize all windows" aria-label="Minimize all windows" onClick={() => { setWindows(current => current.map(window => ({ ...window, minimized: true }))); setFocusedId(null); }}><Minimize2 size={16} /></button>
+        <button className="taskbar-system-button" type="button" title="Refresh running tasks" aria-label="Refresh running tasks" onClick={() => onLog("Virtual Desktop: refreshed task list")}><MoreHorizontal size={16} /></button>
         <div className="taskbar-window-list">
           {(showAllTasks ? windows : windows.filter(window => !window.minimized)).map(window => (
             <button className={"taskbar-window " + (focusedId === window.id ? "active" : "")} type="button" key={window.id} onClick={() => {
               if (window.minimized) updateWindow(window.id, { minimized: false });
               focusWindow(window.id);
             }}>
-              <img src={window.icon} alt="" />{!iconsOnly && <span>{window.title}</span>}
+              <img src={window.icon} alt="" loading="lazy" decoding="async" />{!iconsOnly && <span>{window.title}</span>}
             </button>
           ))}
         </div>

@@ -38,3 +38,10 @@ The React Workbench now uses the full device catalog, portrait/landscape mockup 
 ### Performance guardrails
 
 The production build splits Main Activity destinations into on-demand chunks and loads only the selected device mockup asset. The build also enforces a JavaScript bundle budget of 70 KB gzip per chunk and 140 KB gzip total, so future UI additions cannot silently turn the prototype back into a monolithic page.
+
+### Device preview and Virtual Desktop behavior
+
+- Device mockup artwork is loaded from its original Mobile FIRST source page. The Workbench links to the source and displays a labelled CSS fallback if the remote image is unavailable; the image files are not redistributed in this repository.
+- The embedded Main Activity remains mounted when a mockup image loads or fails, preserving its state.
+- Virtual Desktop windows are clamped and resized when the workspace changes. Re-launching an app restores its existing minimized window instead of creating a duplicate.
+- Playwright regression coverage includes mobile profile launch, workspace resize, window move/resize, maximize/restore, fullscreen/escape and mockup image failure.
