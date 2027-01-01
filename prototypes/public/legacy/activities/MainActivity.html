@@ -2626,6 +2626,7 @@ const APP_PICKER_DEFAULT_TEST_CONFIG = Object.freeze({
 });
 let appPickerTestConfig = { ...APP_PICKER_DEFAULT_TEST_CONFIG };
 let appPickerSessionCounter = 0;
+let appPickerDialogGeneration = 0;
 let activeAppPickerSession = 0;
 let activeAppPickerController = null;
 let activeAppPickerRetry = null;
@@ -4119,6 +4120,7 @@ function openProfileZipPicker() {
 }
 
 function openAppPicker(flow, profileId = null) {
+  const dialogGeneration = ++appPickerDialogGeneration;
   if (activeAppPickerController) cancelAppPickerDiscovery(false);
   selectedProfileForPicker = profileId;
   const host = document.createElement("div");
@@ -4159,16 +4161,17 @@ function openAppPicker(flow, profileId = null) {
   };
 
   activeAppPickerRetry = startDiscovery;
-  const isCurrentAppPickerDialog = () => {
-    if (!dialog.open) return false;
-    const title = byId("dialogTitle")?.textContent;
-    return title === "Choose an app" || title === "Change assigned app";
-  };
   const handleAppPickerDialogClose = () => {
-    // A previous dialog can dispatch its queued "close" event after this
-    // shared dialog element has already been reopened for the App Picker.
-    // Ignore that stale event and keep listening for the Picker's own close.
-    if (isCurrentAppPickerDialog()) return;
+    // The Activity reuses one <dialog> element for profile actions, editors
+    // and App Picker. A queued close event from an older use of that element
+    // must never cancel discovery owned by a newer App Picker generation.
+    if (dialogGeneration !== appPickerDialogGeneration) {
+      dialog.removeEventListener("close", handleAppPickerDialogClose);
+      return;
+    }
+    // A stale close event may be delivered after this generation has already
+    // reopened the same dialog. Only handle the event when it is truly closed.
+    if (dialog.open) return;
     if (activeAppPickerSession) cancelAppPickerDiscovery(false);
     activeAppPickerRetry = null;
     dialog.removeEventListener("close", handleAppPickerDialogClose);
