@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 
 const BASE_URL = process.env.PROTOTYPE_URL || "http://127.0.0.1:4173/";
-const MOCKUP_FIXTURE = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="900" viewBox="0 0 420 900"><rect x="5" y="5" width="410" height="890" rx="44" fill="#16191f" stroke="#69717d" stroke-width="10"/><rect x="28" y="30" width="364" height="840" rx="30" fill="#090b0f"/></svg>`;
+const MOCKUP_FIXTURE = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="900" viewBox="0 0 420 900"><defs><mask id="screen-cutout"><rect width="420" height="900" fill="white"/><rect x="15" y="14" width="346" height="771" rx="31" fill="black"/></mask></defs><rect x="5" y="5" width="410" height="890" rx="44" fill="#16191f" stroke="#69717d" stroke-width="10" mask="url(#screen-cutout)"/></svg>`;
 let mockupShouldFail = false;
 const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
