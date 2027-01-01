@@ -1373,7 +1373,8 @@ jobs:
             if (!changeSearchBox) throw new Error('Change assigned app search is not visible.');
             await verifyDialogCursorAt(centerOf(changeSearchBox), 'Change assigned app search');
             await verifyDialogCursorLayerTopmost(centerOf(changeSearchBox), 'Change assigned app search');
-            await frame.locator('#appPickerList .app-picker-row').nth(1).click();
+            await frame.locator('#appPickerList .app-picker-row').first().waitFor({ state: 'visible', timeout: 15000 });
+            await frame.locator('#appPickerList .app-picker-row').first().click();
             await page.waitForFunction(() => {
               const document = window.document.querySelector('#activityFrame')?.contentDocument;
               const layer = document?.querySelector('.touch-preview-cursor-layer');

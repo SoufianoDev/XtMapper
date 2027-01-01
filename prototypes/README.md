@@ -33,4 +33,4 @@ Vite builds the Workbench and Main Activity entry points into `dist/`. GitHub Ac
 - `public/legacy/`: the previous HTML/JavaScript prototype preserved during migration.
 - `tests/`: browser regression tests.
 
-The Legacy Workbench remains available at `/legacy/` in the published site. It retains the previous device mockups, touch preview and App Picker test panel while those features are migrated to typed modules.
+The React Workbench now uses the full device catalog, portrait/landscape mockup frames with a CSS fallback, responsive viewport fitting, parent/iframe touch-gesture cancellation, and configurable App Picker loading/error/empty states. Main Activity screens are split into lazy-loaded route chunks. The previous HTML/JavaScript prototype remains available at `/legacy/` as a regression reference and fallback while remaining legacy-only test utilities are retired.

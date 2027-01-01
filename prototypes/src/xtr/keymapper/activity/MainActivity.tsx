@@ -1,16 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { AppWindow, FileArchive, Gamepad2, Settings } from "lucide-react";
 import { AdaptiveNavShell, type DestinationId } from "../ui/navigation/AdaptiveNavShell";
-import { StatusScreen } from "./StatusScreen";
-import { ProfilesScreen } from "./ProfilesScreen";
-import { SettingsScreen } from "./SettingsScreen";
-import { HardwareScreen } from "./HardwareScreen";
-import { LogsScreen } from "./LogsScreen";
-import { HelpScreen } from "./HelpScreen";
-import { ImportExportScreen } from "./ImportExportScreen";
-import { AppPickerDialog } from "./AppPickerDialog";
-import { KeymapEditor } from "./KeymapEditor";
-import { VirtualDesktopActivity } from "../desktop/VirtualDesktopActivity";
+const StatusScreen = lazy(() => import("./StatusScreen").then(module => ({ default: module.StatusScreen })));
+const ProfilesScreen = lazy(() => import("./ProfilesScreen").then(module => ({ default: module.ProfilesScreen })));
+const SettingsScreen = lazy(() => import("./SettingsScreen").then(module => ({ default: module.SettingsScreen })));
+const HardwareScreen = lazy(() => import("./HardwareScreen").then(module => ({ default: module.HardwareScreen })));
+const LogsScreen = lazy(() => import("./LogsScreen").then(module => ({ default: module.LogsScreen })));
+const HelpScreen = lazy(() => import("./HelpScreen").then(module => ({ default: module.HelpScreen })));
+const ImportExportScreen = lazy(() => import("./ImportExportScreen").then(module => ({ default: module.ImportExportScreen })));
+const AppPickerDialog = lazy(() => import("./AppPickerDialog").then(module => ({ default: module.AppPickerDialog })));
+const KeymapEditor = lazy(() => import("./KeymapEditor").then(module => ({ default: module.KeymapEditor })));
+const VirtualDesktopActivity = lazy(() => import("../desktop/VirtualDesktopActivity").then(module => ({ default: module.VirtualDesktopActivity })));
+import type { AppPickerTestConfig } from "./AppPickerDialog";
 import { useAppState, visibleProfiles, createAppProfile } from "../state/AppState";
 import type { AppProfile } from "../data/models/AppProfile";
 import type { LaunchableApp } from "../data/AppCatalog";
@@ -18,6 +19,16 @@ import { assignProfileToApp, renameProfile, setProfileEnabled } from "../data/re
 import { getInputServiceStartBlocker } from "../service/InputService";
 
 type PickerMode = "create" | "assign";
+
+const DEFAULT_APP_PICKER_CONFIG: AppPickerTestConfig = {
+  discoveryDurationMs: 150,
+  skeletonThresholdMs: 180,
+  minimumFeedbackEnabled: false,
+  minimumFeedbackMs: 350,
+  forceSkeleton: false,
+  reducedMotion: false,
+  outcome: "success"
+};
 
 export function MainActivity() {
   const { state, updateState, addLog } = useAppState();
@@ -27,6 +38,8 @@ export function MainActivity() {
   const [desktopInitialApp, setDesktopInitialApp] = useState<LaunchableApp | null>(null);
   const [editorProfile, setEditorProfile] = useState<AppProfile | null>(null);
   const [pickerMode, setPickerMode] = useState<PickerMode | null>(null);
+  const [pickerConfig, setPickerConfig] = useState<AppPickerTestConfig>(DEFAULT_APP_PICKER_CONFIG);
+  const [pickerRetryToken, setPickerRetryToken] = useState(0);
   const [assignProfileId, setAssignProfileId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
 
@@ -50,6 +63,46 @@ export function MainActivity() {
       }
     }, window.location.origin);
   }, [state]);
+
+  useEffect(() => {
+    if (window.parent === window) return;
+    const handlePickerControl = (event: MessageEvent<unknown>) => {
+      if (event.source !== window.parent || event.origin !== window.location.origin) return;
+      if (!event.data || typeof event.data !== "object") return;
+      const message = event.data as {
+        type?: string;
+        action?: string;
+        config?: Partial<AppPickerTestConfig>;
+      };
+      if (message.type !== "xtmapper-app-picker-test-control") return;
+
+      if (message.action === "configure" && message.config) {
+        const incoming = message.config;
+        setPickerConfig({
+          discoveryDurationMs: Math.min(10000, Math.max(0, Number(incoming.discoveryDurationMs) || 0)),
+          skeletonThresholdMs: Math.min(3000, Math.max(0, Number(incoming.skeletonThresholdMs) || 0)),
+          minimumFeedbackEnabled: Boolean(incoming.minimumFeedbackEnabled),
+          minimumFeedbackMs: Math.min(3000, Math.max(0, Number(incoming.minimumFeedbackMs) || 0)),
+          forceSkeleton: Boolean(incoming.forceSkeleton),
+          reducedMotion: Boolean(incoming.reducedMotion),
+          outcome: ["success", "partial", "empty", "failure"].includes(String(incoming.outcome))
+            ? incoming.outcome as AppPickerTestConfig["outcome"]
+            : "success"
+        });
+      } else if (message.action === "open") {
+        setPickerMode("create");
+        setAssignProfileId(null);
+      } else if (message.action === "retry") {
+        setPickerMode(current => current ?? "create");
+        setPickerRetryToken(current => current + 1);
+      } else if (message.action === "cancel" || message.action === "close") {
+        setPickerMode(null);
+        setAssignProfileId(null);
+      }
+    };
+    window.addEventListener("message", handlePickerControl);
+    return () => window.removeEventListener("message", handlePickerControl);
+  }, []);
 
   const showNotice = (message: string) => {
     setNotice(message);
@@ -242,6 +295,7 @@ export function MainActivity() {
 
   if (desktopOpen) {
     return (
+      <Suspense fallback={<div className="route-loading" role="status">Loading Virtual Desktop…</div>}>
       <>
         <VirtualDesktopActivity
           profiles={profiles}
@@ -256,6 +310,7 @@ export function MainActivity() {
         />
         {editorProfile && <KeymapEditor profile={editorProfile} onSave={saveKeymap} onClose={() => setEditorProfile(null)} />}
       </>
+      </Suspense>
     );
   }
 
@@ -347,11 +402,15 @@ export function MainActivity() {
   return (
     <>
       <AdaptiveNavShell active={destination} onNavigate={setDestination} serviceRunning={serviceActive}>
-        {content}
+        <Suspense fallback={<div className="route-loading route-loading--inline" role="status">Loading screen…</div>}>
+          {content}
+        </Suspense>
       </AdaptiveNavShell>
       {notice && <div className="prototype-toast" role="status">{notice}</div>}
-      {pickerMode && <AppPickerDialog title={pickerMode === "create" ? "Add a game" : "Change assigned app"} onSelect={handleAppSelected} onClose={() => { setPickerMode(null); setAssignProfileId(null); }} />}
-      {editorProfile && <KeymapEditor profile={editorProfile} onSave={saveKeymap} onClose={() => setEditorProfile(null)} />}
+      <Suspense fallback={null}>
+        {pickerMode && <AppPickerDialog title={pickerMode === "create" ? "Add a game" : "Change assigned app"} onSelect={handleAppSelected} onClose={() => { setPickerMode(null); setAssignProfileId(null); }} config={pickerConfig} retryToken={pickerRetryToken} onRetry={() => setPickerRetryToken(current => current + 1)} />}
+        {editorProfile && <KeymapEditor profile={editorProfile} onSave={saveKeymap} onClose={() => setEditorProfile(null)} />}
+      </Suspense>
     </>
   );
 }

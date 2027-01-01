@@ -1,9 +1,10 @@
-import React from "react";
+import React, { lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { AppStateProvider } from "./xtr/keymapper/state/AppState";
-import { MainActivity } from "./xtr/keymapper/activity/MainActivity";
-import { PrototypeWorkbench } from "./xtr/keymapper/prototype/PrototypeWorkbench";
 import "./styles/theme.css";
+
+const MainActivity = lazy(() => import("./xtr/keymapper/activity/MainActivity").then(module => ({ default: module.MainActivity })));
+const PrototypeWorkbench = lazy(() => import("./xtr/keymapper/prototype/PrototypeWorkbench").then(module => ({ default: module.PrototypeWorkbench })));
 
 const rootElement = document.getElementById("root");
 
@@ -15,8 +16,10 @@ const entry = document.documentElement.dataset.entry;
 
 createRoot(rootElement).render(
   <React.StrictMode>
-    <AppStateProvider>
-      {entry === "workbench" ? <PrototypeWorkbench /> : <MainActivity />}
-    </AppStateProvider>
+    <Suspense fallback={<div className="app-bootstrap-loading" role="status">Loading XtMapper prototype…</div>}>
+      <AppStateProvider>
+        {entry === "workbench" ? <PrototypeWorkbench /> : <MainActivity />}
+      </AppStateProvider>
+    </Suspense>
   </React.StrictMode>
 );

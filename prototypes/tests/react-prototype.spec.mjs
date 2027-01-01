@@ -9,7 +9,7 @@ const errors = [];
 page.on("pageerror", error => errors.push(error.message));
 
 try {
-  await page.goto(BASE_URL, { waitUntil: "networkidle" });
+  await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
   await page.getByText("XtMapper Workbench").waitFor();
 
   const appFrame = page.frameLocator("iframe");
@@ -17,7 +17,60 @@ try {
   await page.locator(".workbench-controls select").first().selectOption("samples");
   await appFrame.getByText("Call of Duty: Mobile").first().waitFor();
 
-  await page.goto(new URL("activities/MainActivity.html", BASE_URL).toString(), { waitUntil: "networkidle" });
+  const previewDeviceSelect = page.getByRole("combobox", { name: "Preview device" });
+  await previewDeviceSelect.selectOption("samsung-s24");
+  await page.getByTestId("device-frame").waitFor();
+  await page.getByRole("button", { name: "Rotate device" }).click();
+  await page.getByText(/780 × 360 CSS px · landscape/).waitFor();
+
+  await previewDeviceSelect.selectOption("galaxy-tab-s7");
+  await page.getByText(/1280 × 800 CSS px · landscape/).waitFor();
+  const tabletFit = await page.locator(".wb-device-shell").evaluate((frame) => {
+    const box = frame.getBoundingClientRect();
+    const stage = document.querySelector(".wb-preview-stage").getBoundingClientRect();
+    return box.left >= stage.left - 1 && box.right <= stage.right + 1 &&
+      box.top >= stage.top - 1 && box.bottom <= stage.bottom + 1;
+  });
+  assert.equal(tabletFit, true, "The tablet frame should fit within the preview stage.");
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.waitForTimeout(150);
+  const mobileLayout = await page.evaluate(() => ({
+    viewportWidth: window.innerWidth,
+    documentWidth: document.documentElement.scrollWidth,
+    frameFits: (() => {
+      const frame = document.querySelector(".wb-device-shell");
+      const stage = document.querySelector(".wb-preview-stage");
+      if (!frame || !stage) return false;
+      const box = frame.getBoundingClientRect();
+      const bounds = stage.getBoundingClientRect();
+      return box.left >= bounds.left - 1 && box.right <= bounds.right + 1 &&
+        box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1;
+    })()
+  }));
+  assert.ok(mobileLayout.documentWidth <= mobileLayout.viewportWidth, "The Workbench must not overflow horizontally on a narrow phone.");
+  assert.equal(mobileLayout.frameFits, true, "The device frame must remain inside the stage on a narrow phone.");
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const touchReady = await appFrame.locator("#app").evaluate(() => window.__xtmapperTouchPreviewReady === true);
+  assert.equal(touchReady, true, "Touch Preview should initialize in the React activity iframe.");
+  const frameBox = await page.locator("iframe").boundingBox();
+  assert.ok(frameBox, "The app preview iframe should have a visible frame.");
+  await page.mouse.move(frameBox.x + frameBox.width / 2, frameBox.y + 85);
+  const cursorVisible = await appFrame.locator("#app").evaluate(() => window.__xtmapperTouchPreview?.cursorVisible === true);
+  assert.equal(cursorVisible, true, "Touch Preview should display its mouse cursor overlay.");
+
+  const pickerOutcome = page.locator(".workbench-controls select").nth(3);
+  await pickerOutcome.selectOption("failure");
+  await page.getByRole("button", { name: "Open picker" }).click();
+  await appFrame.getByRole("dialog", { name: "Add a game" }).waitFor();
+  await appFrame.getByText(/Could not discover sample apps/).waitFor();
+  await appFrame.getByRole("button", { name: "Retry" }).click();
+  await pickerOutcome.selectOption("success");
+  await appFrame.locator(".app-picker-row").first().waitFor();
+  await appFrame.getByRole("button", { name: "Close app picker" }).click();
+
+  await page.goto(new URL("activities/MainActivity.html", BASE_URL).toString(), { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: "Status" }).waitFor();
 
   await page.getByRole("button", { name: "Profiles" }).click();

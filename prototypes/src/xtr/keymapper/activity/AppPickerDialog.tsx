@@ -1,46 +1,186 @@
-import { useMemo, useState } from "react";
-import { Search, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Search, X, RotateCw } from "lucide-react";
 import { APP_CATALOG, type LaunchableApp } from "../data/AppCatalog";
+
+export type AppPickerOutcome = "success" | "partial" | "empty" | "failure";
+
+export interface AppPickerTestConfig {
+  discoveryDurationMs: number;
+  skeletonThresholdMs: number;
+  minimumFeedbackEnabled: boolean;
+  minimumFeedbackMs: number;
+  forceSkeleton: boolean;
+  reducedMotion: boolean;
+  outcome: AppPickerOutcome;
+}
 
 interface AppPickerDialogProps {
   title: string;
   onSelect: (app: LaunchableApp) => void;
   onClose: () => void;
+  config: AppPickerTestConfig;
+  retryToken: number;
+  onRetry: () => void;
 }
 
-export function AppPickerDialog({ title, onSelect, onClose }: AppPickerDialogProps) {
+function publishState(phase: string, details: Record<string, unknown> = {}) {
+  if (window.parent === window) return;
+  window.parent.postMessage({
+    type: "xtmapper-app-picker-state",
+    phase,
+    ...details
+  }, window.location.origin);
+}
+
+export function AppPickerDialog({ title, onSelect, onClose, config, retryToken, onRetry }: AppPickerDialogProps) {
   const [query, setQuery] = useState("");
+  const [phase, setPhase] = useState<"loading" | "success" | "empty" | "error">("loading");
+  const [skeletonVisible, setSkeletonVisible] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+
   const results = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return APP_CATALOG.filter(app =>
+    const catalog = config.outcome === "partial"
+      ? APP_CATALOG.slice(0, 3)
+      : config.outcome === "empty" || config.outcome === "failure"
+        ? []
+        : APP_CATALOG;
+    return catalog.filter(app =>
       !normalized ||
       app.name.toLowerCase().includes(normalized) ||
       app.packageName.toLowerCase().includes(normalized)
     );
-  }, [query]);
+  }, [query, config.outcome]);
+
+  useEffect(() => {
+    let active = true;
+    let skeletonTimer = 0;
+    let discoveryTimer = 0;
+    let feedbackTimer = 0;
+    const startedAt = performance.now();
+    let skeletonShownAt = 0;
+    let visibleSkeleton = config.forceSkeleton || config.minimumFeedbackEnabled;
+
+    setPhase("loading");
+    setSkeletonVisible(visibleSkeleton);
+    setErrorMessage("");
+    setQuery("");
+
+    const showSkeleton = () => {
+      if (!active || visibleSkeleton) return;
+      visibleSkeleton = true;
+      skeletonShownAt = performance.now();
+      setSkeletonVisible(true);
+      publishState("loading", { skeletonVisible: true, elapsedMs: Math.round(skeletonShownAt - startedAt) });
+    };
+
+    if (visibleSkeleton) {
+      skeletonShownAt = startedAt;
+      publishState("loading", { skeletonVisible: true, elapsedMs: 0 });
+    } else if (config.discoveryDurationMs > config.skeletonThresholdMs) {
+      skeletonTimer = window.setTimeout(showSkeleton, config.skeletonThresholdMs);
+    }
+
+    publishState("discovering", {
+      discoveryDurationMs: config.discoveryDurationMs,
+      skeletonThresholdMs: config.skeletonThresholdMs,
+      minimumFeedbackEnabled: config.minimumFeedbackEnabled
+    });
+
+    discoveryTimer = window.setTimeout(() => {
+      if (!active) return;
+      const elapsed = performance.now() - startedAt;
+      const minimumVisible = config.minimumFeedbackEnabled
+        ? Math.max(0, config.minimumFeedbackMs)
+        : 180;
+      const skeletonAge = visibleSkeleton ? performance.now() - skeletonShownAt : minimumVisible;
+      const remaining = visibleSkeleton ? Math.max(0, minimumVisible - skeletonAge) : 0;
+
+      const finish = () => {
+        if (!active) return;
+        window.clearTimeout(skeletonTimer);
+        if (config.outcome === "failure") {
+          setPhase("error");
+          setErrorMessage("Could not discover sample apps. Check the simulated error state and retry.");
+          publishState("error", {
+            message: "The simulated app discovery failed.",
+            durationMs: Math.round(performance.now() - startedAt)
+          });
+          return;
+        }
+        const count = config.outcome === "partial" ? 3 : config.outcome === "empty" ? 0 : APP_CATALOG.length;
+        setPhase(count === 0 ? "empty" : "success");
+        publishState(count === 0 ? "empty" : "complete", {
+          durationMs: Math.round(performance.now() - startedAt),
+          skeletonVisible: visibleSkeleton,
+          discoveredCount: count,
+          availableCount: count
+        });
+      };
+
+      if (remaining > 0) {
+        feedbackTimer = window.setTimeout(finish, remaining);
+      } else {
+        finish();
+      }
+    }, Math.max(0, config.discoveryDurationMs));
+
+    return () => {
+      active = false;
+      window.clearTimeout(skeletonTimer);
+      window.clearTimeout(discoveryTimer);
+      window.clearTimeout(feedbackTimer);
+    };
+  }, [config, retryToken]);
+
+  const isLoading = phase === "loading";
+  const visibleResults = phase === "success" ? results : [];
 
   return (
-    <div className="modal-scrim" role="presentation">
-      <section className="dialog-card app-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="app-picker-title">
+    <div className="modal-scrim" role="presentation" onMouseDown={event => {
+      if (event.target === event.currentTarget) onClose();
+    }}>
+      <section className={"dialog-card app-picker-dialog" + (config.reducedMotion ? " app-picker-dialog--reduced-motion" : "")} role="dialog" aria-modal="true" aria-labelledby="app-picker-title">
         <header className="dialog-header">
           <div><div className="eyebrow">APPLICATION LIBRARY</div><h2 id="app-picker-title">{title}</h2></div>
           <button className="icon-button" type="button" aria-label="Close app picker" onClick={onClose}><X size={18} /></button>
         </header>
         <label className="search-field">
           <Search size={17} />
-          <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search app name or package" autoFocus />
+          <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search app name or package" autoFocus disabled={isLoading} />
         </label>
-        <div className="app-picker-list">
-          {results.map(app => (
+        <p className="app-picker-phase" role="status" aria-live="polite">
+          {isLoading ? (skeletonVisible ? "Discovering available apps…" : "Preparing app discovery…")
+            : phase === "error" ? errorMessage
+              : phase === "empty" ? "No sample apps were discovered."
+                : visibleResults.length + " available apps."}
+        </p>
+        <div className="app-picker-list" aria-busy={isLoading}>
+          {isLoading && Array.from({ length: 4 }, (_, index) => (
+            <div key={index} className="app-picker-skeleton-row" aria-hidden="true">
+              <span className="app-picker-skeleton-icon" />
+              <span className="app-picker-skeleton-copy"><span /><span /></span>
+            </div>
+          ))}
+          {!isLoading && phase === "error" && (
+            <div className="app-picker-empty-state"><span>Discovery failed</span><button className="button" type="button" onClick={onRetry}><RotateCw size={14} /> Retry</button></div>
+          )}
+          {!isLoading && phase === "empty" && <div className="app-picker-empty-state">No apps are available in this simulated discovery result.</div>}
+          {!isLoading && phase === "success" && visibleResults.map(app => (
             <button key={app.packageName} type="button" className="app-picker-row" onClick={() => onSelect(app)}>
-              <img src={app.image} alt="" loading="lazy" />
+              <img src={app.image} alt="" loading="lazy" decoding="async" />
               <span><strong>{app.name}</strong><small>{app.packageName}</small></span>
               <span className="spacer" /><span className="pill">Select</span>
             </button>
           ))}
-          {results.length === 0 && <div className="empty-state">No sample apps match this search.</div>}
+          {!isLoading && phase === "success" && visibleResults.length === 0 && query.trim() && (
+            <div className="app-picker-empty-state">No apps match this search.</div>
+          )}
         </div>
-        <footer className="dialog-footer"><button className="button" type="button" onClick={onClose}>Close</button></footer>
+        <footer className="dialog-footer">
+          <span className="muted">{config.reducedMotion ? "Reduced motion test enabled" : "Interactive browser simulation"}</span>
+          <button className="button" type="button" onClick={onClose}>Close</button>
+        </footer>
       </section>
     </div>
   );

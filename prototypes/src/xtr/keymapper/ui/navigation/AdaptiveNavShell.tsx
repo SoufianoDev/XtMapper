@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { installTouchPreview } from "../../prototype/TouchPreview";
 import { Activity, AppWindow, FileArchive, Gamepad2, HelpCircle, Logs, Settings, Usb, Menu, X } from "lucide-react";
 
 export type DestinationId = "Status" | "Profiles" | "Virtual Desktop" | "Hardware" | "Import / Export" | "Logs" | "Settings" | "Help";
@@ -34,6 +35,13 @@ export function AdaptiveNavShell({ active, onNavigate, serviceRunning, children 
 
   useEffect(() => setDrawerOpen(false), [active]);
 
+  useEffect(() => {
+    const root = document.getElementById("app");
+    if (!root) return;
+    const controller = installTouchPreview(root);
+    return () => controller.destroy();
+  }, []);
+
   const compact = width < 600;
   const medium = width >= 600 && width < 840;
   const primary = DESTINATIONS.slice(0, 4);
@@ -58,7 +66,7 @@ export function AdaptiveNavShell({ active, onNavigate, serviceRunning, children 
   );
 
   return (
-    <div className={"app-shell " + (compact ? "layout-compact" : medium ? "layout-medium" : "layout-expanded")}>
+    <div id="app" className={"app-shell " + (compact ? "layout-compact" : medium ? "layout-medium" : "layout-expanded")}>
       <header className="app-topbar">
         <div className="brand-mark">X</div>
         <div className="brand-copy"><strong>XtMapper</strong><span>Interactive prototype</span></div>
