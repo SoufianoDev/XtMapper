@@ -795,6 +795,20 @@ jobs:
             }, null, { timeout: 10000 });
 
             const frame = page.frameLocator('#activityFrame');
+
+            // The first-run App Picker assertions require a truly empty
+            // active library. The legacy Activity may restore a prior sample
+            // scenario before the parent Workbench receives its first snapshot.
+            await page.locator('#parentScenario').evaluate(select => {
+              select.value = 'empty';
+              select.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+            await page.waitForFunction(() => {
+              const document = window.document.querySelector('#activityFrame')?.contentDocument;
+              const app = document?.querySelector('#app');
+              return !!app && app.querySelectorAll('.game-profile-card').length === 0;
+            }, null, { timeout: 5000 });
+
             const workspaceScrollbar = await page.locator('.panel-content').evaluate(element => ({
               width: getComputedStyle(element).scrollbarWidth,
               webkitDisplay: getComputedStyle(element, '::-webkit-scrollbar').display
