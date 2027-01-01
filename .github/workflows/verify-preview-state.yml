@@ -746,6 +746,7 @@ jobs:
 
       - name: Verify touch simulation and scrollbar presentation
         run: |
+          cd prototypes
           node --input-type=module <<'NODE'
           import { chromium } from 'playwright';
 
