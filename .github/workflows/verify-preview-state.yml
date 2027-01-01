@@ -765,6 +765,21 @@ jobs:
           });
           const pageErrors = [];
           page.on('pageerror', error => pageErrors.push(error.message));
+          await page.addInitScript(() => {
+            // Keep this integration test deterministic. A restored local
+            // profile collection can correctly filter every catalogue app,
+            // which is useful product behavior but invalidates first-run UI
+            // assertions. Clear only this prototype's persisted app state.
+            if (window.top !== window) return;
+            for (const key of [
+              'xtmapper-main-prototype-v10',
+              'xtmapper-main-prototype-v9',
+              'xtmapper-main-prototype-v8',
+              'xtmapper.app-picker.added-packages.v1'
+            ]) {
+              localStorage.removeItem(key);
+            }
+          });
 
           try {
             await page.goto('http://127.0.0.1:4173/legacy/', {
