@@ -4159,10 +4159,21 @@ function openAppPicker(flow, profileId = null) {
   };
 
   activeAppPickerRetry = startDiscovery;
-  dialog.addEventListener("close", () => {
+  const isCurrentAppPickerDialog = () => {
+    if (!dialog.open) return false;
+    const title = byId("dialogTitle")?.textContent;
+    return title === "Choose an app" || title === "Change assigned app";
+  };
+  const handleAppPickerDialogClose = () => {
+    // A previous dialog can dispatch its queued "close" event after this
+    // shared dialog element has already been reopened for the App Picker.
+    // Ignore that stale event and keep listening for the Picker's own close.
+    if (isCurrentAppPickerDialog()) return;
     if (activeAppPickerSession) cancelAppPickerDiscovery(false);
     activeAppPickerRetry = null;
-  }, { once: true });
+    dialog.removeEventListener("close", handleAppPickerDialogClose);
+  };
+  dialog.addEventListener("close", handleAppPickerDialogClose);
 
   openCustomDialog(
     flow === "create" ? "Choose an app" : "Change assigned app",
