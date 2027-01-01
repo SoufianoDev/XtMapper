@@ -1,0 +1,73 @@
+name: Verify React TypeScript Prototype
+
+on:
+  push:
+    branches:
+      - "feat/prototype-react-typescript"
+      - "ui/main-activity-premium-redesign"
+    paths:
+      - "prototypes/**"
+      - ".github/workflows/verify-react-prototype.yml"
+  pull_request:
+    branches:
+      - "ui/main-activity-premium-redesign"
+    paths:
+      - "prototypes/**"
+      - ".github/workflows/verify-react-prototype.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: react-prototype-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Install dependencies and build
+        working-directory: prototypes
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: Install Chromium
+        working-directory: prototypes
+        run: npx playwright install --with-deps chromium
+
+      - name: Start Vite preview
+        working-directory: prototypes
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 >/tmp/react-prototype.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/react-prototype.log
+          exit 1
+
+      - name: Run React prototype smoke tests
+        working-directory: prototypes
+        run: npm run test:e2e
+
+      - name: Upload responsive visual-review screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: react-prototype-visual-review-${{ github.sha }}
+          path: prototypes/test-results/visual-review/*.png
+          if-no-files-found: warn
+          retention-days: 14

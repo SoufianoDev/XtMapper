@@ -5,6 +5,13 @@ on:
     branches:
       - "ui/main-activity-premium-redesign"
       - "feat/touch-preview-scrollbar"
+      - "feat/prototype-react-typescript"
+    paths:
+      - "prototypes/**"
+      - ".github/workflows/verify-preview-state.yml"
+  pull_request:
+    branches:
+      - "ui/main-activity-premium-redesign"
     paths:
       - "prototypes/**"
       - ".github/workflows/verify-preview-state.yml"
@@ -20,7 +27,7 @@ concurrency:
 jobs:
   verify:
     name: Verify device selection and rotation persistence
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -32,16 +39,17 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install Playwright and Chromium
+      - name: Install prototype dependencies and Chromium
         run: |
-          npm install --no-save playwright
+          cd prototypes
+          npm install --no-audit --no-fund
           npx playwright install --with-deps chromium
 
       - name: Start prototype server
         run: |
-          python3 -m http.server 4173 --directory prototypes >/tmp/prototype-server.log 2>&1 &
+          python3 -m http.server 4173 --directory prototypes/public >/tmp/prototype-server.log 2>&1 &
           for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then
+            if curl -fsS http://127.0.0.1:4173/legacy/ >/dev/null; then
               exit 0
             fi
             sleep 1
@@ -51,6 +59,7 @@ jobs:
 
       - name: Verify device and orientation persistence
         run: |
+          cd prototypes
           node --input-type=module <<'NODE'
           import { chromium } from 'playwright';
 
@@ -69,7 +78,7 @@ jobs:
               throw error;
             });
 
-            await page.goto('http://127.0.0.1:4173/', {
+            await page.goto('http://127.0.0.1:4173/legacy/', {
               waitUntil: 'domcontentloaded'
             });
 
@@ -204,7 +213,7 @@ jobs:
             page.on('pageerror', error => {
               throw error;
             });
-            await page.goto('http://127.0.0.1:4173/', {
+            await page.goto('http://127.0.0.1:4173/legacy/', {
               waitUntil: 'domcontentloaded'
             });
             await waitForDevice('samsung-s24', 'Samsung Galaxy S24', 'landscape');
@@ -743,6 +752,7 @@ jobs:
 
       - name: Verify touch simulation and scrollbar presentation
         run: |
+          cd prototypes
           node --input-type=module <<'NODE'
           import { chromium } from 'playwright';
 
@@ -755,20 +765,65 @@ jobs:
           });
           const pageErrors = [];
           page.on('pageerror', error => pageErrors.push(error.message));
+          await page.addInitScript(() => {
+            // Keep this integration test deterministic. A restored local
+            // profile collection can correctly filter every catalogue app,
+            // which is useful product behavior but invalidates first-run UI
+            // assertions. Clear only this prototype's persisted app state.
+            if (window.top !== window) return;
+            for (const key of [
+              'xtmapper-main-prototype-v10',
+              'xtmapper-main-prototype-v9',
+              'xtmapper-main-prototype-v8',
+              'xtmapper.app-picker.added-packages.v1'
+            ]) {
+              localStorage.removeItem(key);
+            }
+          });
 
           try {
-            await page.goto('http://127.0.0.1:4173/', {
+            await page.goto('http://127.0.0.1:4173/legacy/', {
               waitUntil: 'domcontentloaded'
             });
 
             await page.waitForFunction(() => {
-              const frame = document.querySelector('#activityFrame');
-              const win = frame?.contentWindow;
+              const activityFrame = document.querySelector('#activityFrame');
+              const win = activityFrame?.contentWindow;
+              const deviceFrame = document.querySelector('#deviceFrame');
+              const mockupImage = deviceFrame?.querySelector('.device-mockup__frame');
+              const mockupSettled = deviceFrame?.classList.contains('device-frame--mockup') &&
+                mockupImage?.complete && mockupImage.naturalWidth > 0;
+              const cssFallbackSettled = deviceFrame?.classList.contains('device-frame--css');
+              return win?.__xtmapperTouchPreviewReady === true &&
+                win?.__xtmapperScrollTriggerReady === true &&
+                (mockupSettled || cssFallbackSettled);
+            }, null, { timeout: 30000 });
+
+            // The legacy preview reparents its iframe once the external mockup
+            // image is ready. Wait for that one-time move before acquiring a
+            // Playwright frame locator, otherwise it can reference a detached context.
+            await page.waitForTimeout(150);
+            await page.waitForFunction(() => {
+              const win = document.querySelector('#activityFrame')?.contentWindow;
               return win?.__xtmapperTouchPreviewReady === true &&
                 win?.__xtmapperScrollTriggerReady === true;
-            }, null, { timeout: 20000 });
+            }, null, { timeout: 10000 });
 
             const frame = page.frameLocator('#activityFrame');
+
+            // The first-run App Picker assertions require a truly empty
+            // active library. The legacy Activity may restore a prior sample
+            // scenario before the parent Workbench receives its first snapshot.
+            await page.locator('#parentScenario').evaluate(select => {
+              select.value = 'empty';
+              select.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+            await page.waitForFunction(() => {
+              const document = window.document.querySelector('#activityFrame')?.contentDocument;
+              const app = document?.querySelector('#app');
+              return !!app && app.querySelectorAll('.game-profile-card').length === 0;
+            }, null, { timeout: 5000 });
+
             const workspaceScrollbar = await page.locator('.panel-content').evaluate(element => ({
               width: getComputedStyle(element).scrollbarWidth,
               webkitDisplay: getComputedStyle(element, '::-webkit-scrollbar').display
@@ -1173,7 +1228,42 @@ jobs:
             });
 
             const firstAppRow = frame.locator('#appPickerList .app-picker-row').first();
-            await firstAppRow.waitFor({ state: 'visible', timeout: 5000 });
+            try {
+              await firstAppRow.waitFor({ state: 'visible', timeout: 5000 });
+            } catch (error) {
+              const diagnostics = await frame.locator('#dialog').evaluate(dialog => {
+                const list = dialog.querySelector('#appPickerList');
+                const status = dialog.querySelector('#appPickerStatus');
+                let profileState = null;
+                let availablePackages = null;
+                let registeredPackages = null;
+                try {
+                  profileState = {
+                    scenario: state.libraryScenario,
+                    games: state.games.length,
+                    visibleGames: games().length
+                  };
+                  availablePackages = getAvailableAppCatalog(APP_CATALOG, 'create', null)
+                    .map(app => app.packageName);
+                  registeredPackages = [...getAddedPackages()];
+                } catch (error) {
+                  profileState = { error: String(error) };
+                }
+                return {
+                  title: dialog.querySelector('#dialogTitle')?.textContent,
+                  status: status?.textContent,
+                  listText: list?.innerText,
+                  rowCount: list?.querySelectorAll('.app-picker-row').length,
+                  loading: list?.getAttribute('aria-busy'),
+                  profileState,
+                  catalogueCount: APP_CATALOG.length,
+                  availablePackages,
+                  registeredPackages
+                };
+              });
+              console.error('LEGACY_APP_PICKER_DIAGNOSTICS', JSON.stringify(diagnostics));
+              throw error;
+            }
             await firstAppRow.click();
 
             await page.waitForFunction(() => {
@@ -1299,8 +1389,9 @@ jobs:
             }, null, { timeout: 5000 });
 
             // The profile actions dialog opens the same modal through a separate path.
-            const createdProfile = frame.locator('.game-profile-card').first();
-            const profileMenu = createdProfile.locator('.game-profile-card__menu');
+            const profileMenu = frame.locator('.game-profile-card').filter({
+              hasText: 'CI Test Profile'
+            }).first().locator('.game-profile-card__menu');
             await profileMenu.click();
             await page.waitForFunction(() => {
               const document = window.document.querySelector('#activityFrame')?.contentDocument;
@@ -1344,7 +1435,7 @@ jobs:
                 !layer.hasAttribute('popover');
             }, null, { timeout: 5000 });
 
-            // Change assigned app closes the profile actions dialog and immediately opens the picker.
+            // Reopen actions for the same test-created profile after closing Rename.
             await profileMenu.click();
             await frame.locator('[data-profile-action="change"]').click();
             await page.waitForFunction(() => {
@@ -1363,7 +1454,44 @@ jobs:
             if (!changeSearchBox) throw new Error('Change assigned app search is not visible.');
             await verifyDialogCursorAt(centerOf(changeSearchBox), 'Change assigned app search');
             await verifyDialogCursorLayerTopmost(centerOf(changeSearchBox), 'Change assigned app search');
-            await frame.locator('#appPickerList .app-picker-row').nth(1).click();
+            const changedAppRow = frame.locator('#appPickerList .app-picker-row').first();
+            try {
+              await changedAppRow.waitFor({ state: 'visible', timeout: 15000 });
+            } catch (error) {
+              const diagnostics = await frame.locator('#dialog').evaluate(dialog => {
+                const list = dialog.querySelector('#appPickerList');
+                const status = dialog.querySelector('#appPickerStatus');
+                let stateSnapshot = null;
+                try {
+                  stateSnapshot = {
+                    libraryScenario: state.libraryScenario,
+                    gameCount: state.games.length,
+                    visibleGameCount: games().length,
+                    activeProfileId,
+                    selectedProfileForPicker,
+                    pickerConfig: appPickerTestConfig,
+                    registered: getAddedPackageRecords(),
+                    availableForChange: getAvailableAppCatalog(
+                      APP_CATALOG,
+                      'change',
+                      selectedProfileForPicker
+                    ).map(app => app.packageName)
+                  };
+                } catch (diagnosticError) {
+                  stateSnapshot = { error: String(diagnosticError) };
+                }
+                return {
+                  title: dialog.querySelector('#dialogTitle')?.textContent,
+                  status: status?.textContent,
+                  listText: list?.innerText,
+                  rowCount: list?.querySelectorAll('.app-picker-row').length,
+                  loading: list?.getAttribute('aria-busy'),
+                  stateSnapshot
+                };
+              });
+              throw new Error('Change-assigned-app picker diagnostics: ' + JSON.stringify(diagnostics));
+            }
+            await changedAppRow.click();
             await page.waitForFunction(() => {
               const document = window.document.querySelector('#activityFrame')?.contentDocument;
               const layer = document?.querySelector('.touch-preview-cursor-layer');

@@ -1,0 +1,78 @@
+name: Deploy React Prototype to GitHub Pages
+
+on:
+  push:
+    branches:
+      - "feat/prototype-react-typescript"
+    paths:
+      - "prototypes/**"
+      - ".github/workflows/deploy-react-prototype-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Share the Pages deployment lock with the existing deployment workflow.
+# This prevents two complete-site artifacts from overwriting each other.
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: react-prototype-preview
+      url: ${{ steps.deployment.outputs.page_url }}react-prototype/
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the React prototype
+        uses: actions/checkout@v6
+        with:
+          ref: feat/prototype-react-typescript
+          path: react-source
+
+      # Re-create the existing published root from the exact commit used
+      # by the last successful legacy Pages deployment.
+      - name: Check out the currently published legacy site
+        uses: actions/checkout@v6
+        with:
+          ref: 84f31bf47eab43392c6300936fa571464223e7a4
+          path: legacy-source
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Build the React prototype
+        working-directory: react-source/prototypes
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: Assemble both prototype versions without replacing the legacy root
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p _site/react-prototype
+          cp -a legacy-source/prototypes/. _site/
+          cp -a react-source/prototypes/dist/. _site/react-prototype/
+          touch _site/.nojekyll
+
+          test -s _site/index.html
+          test -s _site/react-prototype/index.html
+          test -s _site/react-prototype/activities/MainActivity.html
+
+          echo "Legacy root preserved from 84f31bf47eab43392c6300936fa571464223e7a4"
+          echo "React prototype added at /react-prototype/"
+
+      - name: Upload combined Pages site
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+      - name: Deploy combined site
+        id: deployment
+        uses: actions/deploy-pages@v4

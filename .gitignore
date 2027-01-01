@@ -11,3 +11,5 @@ keystore.jks
 tasks/todo.md
 tasks/lessons.md
 app/release/baselineProfiles/
+prototypes/node_modules/
+prototypes/dist/
