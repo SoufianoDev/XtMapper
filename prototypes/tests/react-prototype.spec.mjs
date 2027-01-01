@@ -39,6 +39,37 @@ try {
   }, null, { timeout: 5000 }).then(() => true).catch(() => false);
   assert.equal(initialMockupLoaded, true, "The selected device mockup should render when its image is available.");
 
+  const availableDeviceIds = await previewDeviceSelect.locator("option").evaluateAll(options =>
+    options.map(option => option.value).filter(value => value && value !== "custom")
+  );
+  assert.ok(availableDeviceIds.length >= 25,
+    "The Workbench should expose the complete multi-brand phone/tablet catalogue.");
+  for (const deviceId of availableDeviceIds) {
+    mockupShouldFail = false;
+    await previewDeviceSelect.selectOption(deviceId);
+    await page.locator(".wb-frame-image").waitFor({ state: "visible" });
+    const frameReady = await page.waitForFunction(() => {
+      const image = document.querySelector(".wb-frame-image");
+      return image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
+    }, null, { timeout: 5000 }).then(() => true).catch(() => false);
+    assert.equal(frameReady, true, "Device artwork should load for " + deviceId + ".");
+    const fitsStage = await page.evaluate(() => {
+      const frame = document.querySelector(".wb-device-shell");
+      const stage = document.querySelector(".wb-preview-stage");
+      if (!frame || !stage) return false;
+      const frameRect = frame.getBoundingClientRect();
+      const stageRect = stage.getBoundingClientRect();
+      return frameRect.left >= stageRect.left - 2 &&
+        frameRect.right <= stageRect.right + 2 &&
+        frameRect.top >= stageRect.top - 2 &&
+        frameRect.bottom <= stageRect.bottom + 2;
+    });
+    assert.equal(fitsStage, true, "Device frame should remain inside the Workbench stage for " + deviceId + ".");
+  }
+  await previewDeviceSelect.selectOption("google-pixel-10-pro");
+  await page.locator(".wb-frame-image").waitFor({ state: "visible" });
+  mockupShouldFail = true;
+
   await appFrame.locator("#app").evaluate(() => {
     window.__xtmapperFrameContinuityMarker = "same-activity-document";
   });

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && vite build && node scripts/check-bundle-budget.mjs",
+    "build": "npm run typecheck && vite build && node scripts/check-device-catalog.mjs && node scripts/check-bundle-budget.mjs",
     "preview": "vite preview",
     "test:e2e": "node tests/react-prototype.spec.mjs"
   },
