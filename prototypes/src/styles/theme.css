@@ -628,3 +628,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--color-prim
   white-space: nowrap;
 }
 .wb-frame-source:hover { color: var(--color-text); text-decoration: underline; }
+
+.virtual-desktop .desktop-window {
+  box-sizing: border-box;
+}
