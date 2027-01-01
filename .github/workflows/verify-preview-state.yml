@@ -9,6 +9,12 @@ on:
     paths:
       - "prototypes/**"
       - ".github/workflows/verify-preview-state.yml"
+  pull_request:
+    branches:
+      - "ui/main-activity-premium-redesign"
+    paths:
+      - "prototypes/**"
+      - ".github/workflows/verify-preview-state.yml"
   workflow_dispatch:
 
 permissions:

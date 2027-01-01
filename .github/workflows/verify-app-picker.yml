@@ -8,6 +8,12 @@ on:
     paths:
       - "prototypes/**"
       - ".github/workflows/verify-app-picker.yml"
+  pull_request:
+    branches:
+      - "ui/main-activity-premium-redesign"
+    paths:
+      - "prototypes/**"
+      - ".github/workflows/verify-app-picker.yml"
   workflow_dispatch:
 
 permissions:
