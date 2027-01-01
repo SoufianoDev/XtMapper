@@ -32,16 +32,17 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install Playwright and Chromium
+      - name: Install prototype dependencies and Chromium
         run: |
-          npm install --no-save playwright
+          cd prototypes
+          npm install --no-audit --no-fund
           npx playwright install --with-deps chromium
 
       - name: Start prototype server
         run: |
-          python3 -m http.server 4173 --directory prototypes >/tmp/prototype-server.log 2>&1 &
+          python3 -m http.server 4173 --directory prototypes/public >/tmp/prototype-server.log 2>&1 &
           for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then
+            if curl -fsS http://127.0.0.1:4173/legacy/ >/dev/null; then
               exit 0
             fi
             sleep 1
@@ -51,6 +52,7 @@ jobs:
 
       - name: Verify device and orientation persistence
         run: |
+          cd prototypes
           node --input-type=module <<'NODE'
           import { chromium } from 'playwright';
 
@@ -69,7 +71,7 @@ jobs:
               throw error;
             });
 
-            await page.goto('http://127.0.0.1:4173/', {
+            await page.goto('http://127.0.0.1:4173/legacy/', {
               waitUntil: 'domcontentloaded'
             });
 
@@ -204,7 +206,7 @@ jobs:
             page.on('pageerror', error => {
               throw error;
             });
-            await page.goto('http://127.0.0.1:4173/', {
+            await page.goto('http://127.0.0.1:4173/legacy/', {
               waitUntil: 'domcontentloaded'
             });
             await waitForDevice('samsung-s24', 'Samsung Galaxy S24', 'landscape');
@@ -757,7 +759,7 @@ jobs:
           page.on('pageerror', error => pageErrors.push(error.message));
 
           try {
-            await page.goto('http://127.0.0.1:4173/', {
+            await page.goto('http://127.0.0.1:4173/legacy/', {
               waitUntil: 'domcontentloaded'
             });
 

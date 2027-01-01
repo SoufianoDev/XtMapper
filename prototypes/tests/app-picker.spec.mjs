@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
-const BASE_URL = process.env.PROTOTYPE_URL || "http://127.0.0.1:4173/";
+const BASE_URL = process.env.PROTOTYPE_URL || "http://127.0.0.1:4173/legacy/";
 const REGISTRY_KEY = "xtmapper.app-picker.added-packages.v1";
 const MAIN_STATE_KEY = "xtmapper-main-prototype-v10";
 const APP_PACKAGES = [

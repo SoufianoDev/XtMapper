@@ -19,20 +19,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    environment:
-      name: prototype-preview
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Install prototype dependencies and build
+        working-directory: prototypes
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
       - name: Upload prototype site
         uses: actions/upload-pages-artifact@v4
         with:
-          path: prototypes
+          path: prototypes/dist
 
+  deploy:
+    needs: build
+    environment:
+      name: prototype-preview
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - name: Deploy prototype
         id: deployment
         uses: actions/deploy-pages@v4
