@@ -36,6 +36,7 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
   const workspaceRef = useRef<HTMLDivElement>(null);
   const workspaceSize = useRef({ width: 1100, height: 720 });
   const gestureRef = useRef<WindowGesture | null>(null);
+  const gestureStarter = useRef<((event: ReactPointerEvent, item: DesktopWindowState, mode: "move" | "resize") => void) | null>(null);
 
   const supported = androidApi >= 31;
   const visibleWindows = useMemo(() => windows.filter(window => !window.minimized).sort((a, b) => a.zIndex - b.zIndex), [windows]);
@@ -97,7 +98,9 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
     const beginGesture = (event: ReactPointerEvent, windowState: DesktopWindowState, mode: "move" | "resize") => {
       event.preventDefault();
       event.stopPropagation();
-      focusWindow(windowState.id);
+      setFocusedId(windowState.id);
+      setWindows(current => bringWindowToFront(current, windowState.id));
+      setStartMenuOpen(false);
       gestureRef.current = {
         windowId: windowState.id,
         mode,
@@ -106,7 +109,7 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
         startY: event.clientY,
         startBounds: { ...windowState.bounds }
       };
-      windowRefocus();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       globalThis.window.addEventListener("pointermove", handleMove);
       globalThis.window.addEventListener("pointerup", handleUp);
       globalThis.window.addEventListener("pointercancel", handleUp);
@@ -119,11 +122,6 @@ export function VirtualDesktopActivity({ profiles, androidApi, onClose, onLog, o
     };
   }, []);
 
-  const gestureStarter = useRef<((event: ReactPointerEvent, item: DesktopWindowState, mode: "move" | "resize") => void) | null>(null);
-
-  function windowRefocus() {
-    document.activeElement instanceof HTMLElement && document.activeElement.blur();
-  }
 
   const focusWindow = (windowId: string) => {
     setFocusedId(windowId);

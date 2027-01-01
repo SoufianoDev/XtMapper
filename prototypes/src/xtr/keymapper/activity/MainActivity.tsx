@@ -15,6 +15,7 @@ import { useAppState, visibleProfiles, createAppProfile } from "../state/AppStat
 import type { AppProfile } from "../data/models/AppProfile";
 import type { LaunchableApp } from "../data/AppCatalog";
 import { assignProfileToApp, renameProfile, setProfileEnabled } from "../data/repositories/ProfileRepository";
+import { getInputServiceStartBlocker } from "../service/InputService";
 
 type PickerMode = "create" | "assign";
 
@@ -69,18 +70,10 @@ export function MainActivity() {
   };
 
   const startService = () => {
-    if (state.inputMode === "root" && !state.permissions.rootAccess) {
-      showNotice("Root access is missing in the simulation.");
-      addLog("Input service start blocked: Root access unavailable", "warning");
-      return;
-    }
-    if (state.inputMode === "shizuku" && !(
-      state.permissions.shizukuInstalled &&
-      state.permissions.shizukuRunning &&
-      state.permissions.shizukuAuthorized
-    )) {
-      showNotice("Shizuku must be installed, running and authorised.");
-      addLog("Input service start blocked: Shizuku setup incomplete", "warning");
+    const blocker = getInputServiceStartBlocker(state.inputMode, state.permissions);
+    if (blocker) {
+      showNotice(blocker);
+      addLog("Input service start blocked: " + blocker, "warning");
       return;
     }
     setServiceRunning(true);
