@@ -12,10 +12,28 @@ const page = await context.newPage();
 const errors = [];
 const screenshotDir = join(process.cwd(), "test-results", "visual-review");
 mkdirSync(screenshotDir, { recursive: true });
-const saveScreenshot = name => page.screenshot({
-  path: join(screenshotDir, name),
-  animations: "disabled"
-});
+const saveScreenshot = async name => {
+  await page.evaluate(() => {
+    const hideTouchPreviewCursor = (documentNode) => {
+      documentNode?.querySelectorAll(".touch-preview-cursor-layer, .touch-preview-cursor")
+        .forEach(element => {
+          element.style.setProperty("visibility", "hidden", "important");
+        });
+    };
+    hideTouchPreviewCursor(document);
+    document.querySelectorAll("iframe").forEach(frame => {
+      try {
+        hideTouchPreviewCursor(frame.contentDocument);
+      } catch {
+        // Cross-origin frames are outside this same-origin prototype test.
+      }
+    });
+  });
+  await page.screenshot({
+    path: join(screenshotDir, name),
+    animations: "disabled"
+  });
+};
 page.on("pageerror", error => errors.push(error.message));
 
 try {
