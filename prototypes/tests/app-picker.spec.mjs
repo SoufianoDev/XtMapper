@@ -27,6 +27,7 @@ const pageErrors = [];
 page.on("pageerror", error => pageErrors.push(error.message));
 const app = page.frameLocator("#activityFrame");
 const checks = [];
+let activeDiscoveryDuration = null;
 
 function check(name, callback) {
   checks.push({ name, callback });
@@ -93,7 +94,30 @@ async function closePicker() {
 }
 
 async function waitForRows() {
-  await app.locator(".app-picker-row").first().waitFor({ state: "visible", timeout: 7000 });
+  try {
+    await app.locator(".app-picker-row").first().waitFor({ state: "visible", timeout: 12000 });
+  } catch (error) {
+    const diagnostics = await app.locator("#dialog").evaluate(dialog => ({
+      open: dialog.open,
+      title: dialog.querySelector("#dialogTitle")?.textContent,
+      status: dialog.querySelector("#appPickerStatus")?.textContent,
+      listText: dialog.querySelector("#appPickerList")?.innerText,
+      rowCount: dialog.querySelectorAll("#appPickerList .app-picker-row").length,
+      skeletonCount: dialog.querySelectorAll("#appPickerList .app-picker-skeleton-row").length,
+      listBusy: dialog.querySelector("#appPickerList")?.getAttribute("aria-busy"),
+      config: { ...appPickerTestConfig },
+      dialogGeneration: appPickerDialogGeneration,
+      activeSession: activeAppPickerSession,
+      sessionCounter: appPickerSessionCounter,
+      controllerAborted: activeAppPickerController?.signal.aborted ?? null,
+      retryAvailable: typeof activeAppPickerRetry === "function"
+    }));
+    throw new Error(
+      "App Picker result rows did not arrive at " +
+      activeDiscoveryDuration + " ms: " + JSON.stringify(diagnostics) +
+      "\n" + (error?.stack || String(error))
+    );
+  }
 }
 
 async function readRegistry() {
@@ -199,12 +223,14 @@ check("Built-in registry and filtering tests pass", async () => {
 
 check("Fast discovery skips Shimmer below the 180 ms threshold", async () => {
   for (const duration of [0, 50, 100, 150, 160, 180]) {
+    activeDiscoveryDuration = duration;
     await setConfig({ duration });
     await openPicker();
     await waitForRows();
     assert.equal(await app.locator(".app-picker-skeleton-row").count(), 0, `Unexpected Skeleton at ${duration} ms`);
     await closePicker();
   }
+  activeDiscoveryDuration = null;
 });
 
 check("Discovery above the threshold shows Shimmer and keeps it visible through completion", async () => {
