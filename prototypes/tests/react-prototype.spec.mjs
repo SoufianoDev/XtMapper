@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { chromium } from "playwright";
 
 const BASE_URL = process.env.PROTOTYPE_URL || "http://127.0.0.1:4173/";
@@ -8,6 +10,12 @@ const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] }
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
 const page = await context.newPage();
 const errors = [];
+const screenshotDir = join(process.cwd(), "test-results", "visual-review");
+mkdirSync(screenshotDir, { recursive: true });
+const saveScreenshot = name => page.screenshot({
+  path: join(screenshotDir, name),
+  animations: "disabled"
+});
 page.on("pageerror", error => errors.push(error.message));
 
 try {
@@ -38,6 +46,7 @@ try {
     return image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
   }, null, { timeout: 5000 }).then(() => true).catch(() => false);
   assert.equal(initialMockupLoaded, true, "The selected device mockup should render when its image is available.");
+  await saveScreenshot("workbench-desktop-1440x1000.png");
 
   const availableDeviceIds = await previewDeviceSelect.locator("option").evaluateAll(options =>
     options.map(option => option.value).filter(value => value && value !== "custom")
@@ -140,6 +149,7 @@ try {
   }));
   assert.ok(mobileLayout.documentWidth <= mobileLayout.viewportWidth, "The Workbench must not overflow horizontally on a narrow phone.");
   assert.equal(mobileLayout.frameFits, true, "The device frame must remain inside the stage on a narrow phone.");
+  await saveScreenshot("workbench-mobile-375x812.png");
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   const promptValues = ["1200", "800"];
@@ -188,6 +198,7 @@ try {
 
   await page.goto(new URL("activities/MainActivity.html", BASE_URL).toString(), { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: "Status" }).waitFor();
+  await saveScreenshot("main-activity-desktop-1440x1000.png");
 
   await page.getByRole("button", { name: "Profiles" }).click();
   await page.getByRole("heading", { name: "Profiles" }).waitFor();
@@ -210,6 +221,7 @@ try {
 
   const gameWindow = page.getByRole("region", { name: "Call of Duty: Mobile window" });
   await gameWindow.waitFor();
+  await saveScreenshot("virtual-desktop-mobile-390x844.png");
   const fitsWorkspace = () => page.evaluate(() => {
     const windowElement = document.querySelector(".desktop-window");
     const workspace = document.querySelector(".desktop-workspace");
@@ -286,6 +298,8 @@ try {
   const manualGameWindow = page.getByRole("region", { name: "Call of Duty: Mobile window" });
   await manualGameWindow.waitFor();
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.locator(".desktop-workspace").waitFor();
+  await saveScreenshot("virtual-desktop-desktop-1440x1000.png");
 
   const titlebar = manualGameWindow.locator(".desktop-window-titlebar");
   const titlebarBox = await titlebar.boundingBox();
@@ -372,6 +386,7 @@ try {
   await page.getByRole("button", { name: "Open navigation" }).click();
   await page.getByRole("button", { name: "Help", exact: true }).click();
   await page.getByRole("heading", { name: "Help", exact: true }).waitFor();
+  await saveScreenshot("main-activity-mobile-390x844.png");
   assert.deepEqual(errors, [], "The prototype raised browser page errors.");
   process.stdout.write("React prototype smoke tests passed.\n");
 } finally {
