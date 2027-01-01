@@ -70,7 +70,14 @@ function loadDevicePreview(): SavedDevicePreview {
           (stored.customViewport?.width ?? 0) >= 280 &&
           (stored.customViewport?.width ?? 0) <= 1600 &&
           (stored.customViewport?.height ?? 0) >= 400 &&
-          (stored.customViewport?.height ?? 0) <= 2400) return stored;
+          (stored.customViewport?.height ?? 0) <= 2400) {
+        const width = stored.customViewport!.width;
+        const height = stored.customViewport!.height;
+        return {
+          ...stored,
+          customViewport: width <= height ? { width, height } : { width: height, height: width }
+        };
+      }
       if (stored.deviceId !== "custom" && getDeviceById(stored.deviceId)) {
         return { version: 1, deviceId: stored.deviceId, orientation: stored.orientation };
       }
@@ -265,11 +272,15 @@ export function PrototypeWorkbench() {
         window.alert("Enter a width from 280–1600 and height from 400–2400 CSS pixels.");
         return;
       }
+      const orientation = width > height ? "landscape" : "portrait";
+      const customViewport = orientation === "landscape"
+        ? { width: height, height: width }
+        : { width, height };
       setSavedPreview({
         version: 1,
         deviceId: "custom",
-        orientation: width > height ? "landscape" : "portrait",
-        customViewport: { width, height }
+        orientation,
+        customViewport
       });
       return;
     }

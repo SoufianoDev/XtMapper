@@ -164,7 +164,7 @@ export function DevicePreview({ device, viewport, orientation, stageSize, iframe
 
   return (
     <div
-      className={"wb-device-shell " + (isMockup ? "wb-device-shell--mockup" : "wb-device-shell--css") + " wb-device-shell--" + device.type}
+      className={"wb-device-shell " + (isMockup ? "wb-device-shell--mockup" : "wb-device-shell--css") + " wb-device-shell--" + device.type + (orientation === "landscape" ? " wb-device-shell--landscape" : "")}
       style={shellStyle}
       data-testid="device-frame"
       data-frame-fallback={!isMockup && imageFailed ? "asset-unavailable" : undefined}

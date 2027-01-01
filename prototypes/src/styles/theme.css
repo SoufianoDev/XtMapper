@@ -592,3 +592,12 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--color-prim
 .route-loading--inline { min-height: 220px; min-height: min(35vh, 300px); }
 .app-picker-dialog--reduced-motion .app-picker-skeleton-icon,
 .app-picker-dialog--reduced-motion .app-picker-skeleton-copy span { animation: none; }
+
+.wb-device-shell--landscape.wb-device-shell--css:not(.wb-device-shell--tablet)::before {
+  top: 50%;
+  left: 8px;
+  width: 18px;
+  height: 90px;
+  transform: translateY(-50%);
+  border-radius: 0 12px 12px 0;
+}

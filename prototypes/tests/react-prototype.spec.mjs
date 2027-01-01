@@ -80,6 +80,31 @@ try {
   assert.equal(mobileLayout.frameFits, true, "The device frame must remain inside the stage on a narrow phone.");
 
   await page.setViewportSize({ width: 1440, height: 1000 });
+  const promptValues = ["1200", "800"];
+  const handleCustomViewportPrompt = async dialog => {
+    assert.equal(dialog.type(), "prompt");
+    const nextValue = promptValues.shift();
+    assert.ok(nextValue, "Unexpected extra custom viewport prompt.");
+    await dialog.accept(nextValue);
+    if (promptValues.length === 0) page.off("dialog", handleCustomViewportPrompt);
+  };
+  page.on("dialog", handleCustomViewportPrompt);
+  await previewDeviceSelect.selectOption("custom");
+  await page.getByText(/1200 × 800 CSS px · landscape/).waitFor();
+  const savedCustomViewport = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("xtmapper.device-preview.state.v1"))
+  );
+  assert.deepEqual(savedCustomViewport.customViewport, { width: 800, height: 1200 },
+    "Custom landscape viewports should persist in portrait-normalized dimensions.");
+  assert.equal(savedCustomViewport.orientation, "landscape");
+  const cssLandscapeFrameClass = await page.locator(".wb-device-shell").getAttribute("class");
+  assert.match(cssLandscapeFrameClass, /wb-device-shell--landscape/,
+    "CSS fallback frames should reflect landscape orientation.");
+  await previewDeviceSelect.selectOption("samsung-s24");
+  await page.getByText(/780 × 360 CSS px · landscape/).waitFor();
+  await page.getByRole("button", { name: "Rotate device" }).click();
+  await page.getByText(/360 × 780 CSS px · portrait/).waitFor();
+
   const touchReady = await appFrame.locator("#app").evaluate(() => window.__xtmapperTouchPreviewReady === true);
   assert.equal(touchReady, true, "Touch Preview should initialize in the React activity iframe.");
   const frameBox = await page.locator("iframe").boundingBox();
@@ -128,6 +153,40 @@ try {
 
   await page.getByRole("button", { name: "Exit Virtual Desktop" }).first().click();
   await page.getByRole("heading", { name: "Virtual Desktop", exact: true }).waitFor();
+
+  const remainingDestinations = [
+    ["Hardware", "HardwareScreen"],
+    ["Import / Export", "ImportExportScreen"],
+    ["Logs", "LogsScreen"],
+    ["Settings", "SettingsScreen"],
+    ["Help", "HelpScreen"],
+    ["Status", "StatusScreen"]
+  ];
+  for (const [label, chunkName] of remainingDestinations) {
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await page.getByRole("heading", { name: label, exact: true }).waitFor();
+    const chunkLoaded = await page.waitForFunction(
+      name => performance.getEntriesByType("resource").some(entry => entry.name.includes(name)),
+      chunkName,
+      { timeout: 5000 }
+    ).then(() => true).catch(() => false);
+    assert.equal(chunkLoaded, true, label + " should load its own lazy route chunk.");
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open navigation" }).waitFor();
+  const compactOverflow = await page.evaluate(() => ({
+    viewportWidth: innerWidth,
+    documentWidth: document.documentElement.scrollWidth,
+    hasBottomNavigation: Boolean(document.querySelector(".bottom-navigation"))
+  }));
+  assert.ok(compactOverflow.documentWidth <= compactOverflow.viewportWidth,
+    "Main Activity must not overflow horizontally on a narrow phone.");
+  assert.equal(compactOverflow.hasBottomNavigation, true,
+    "Compact layout should use the bottom navigation bar.");
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("button", { name: "Help", exact: true }).click();
+  await page.getByRole("heading", { name: "Help", exact: true }).waitFor();
   assert.deepEqual(errors, [], "The prototype raised browser page errors.");
   process.stdout.write("React prototype smoke tests passed.\n");
 } finally {
