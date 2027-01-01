@@ -149,6 +149,10 @@ try {
   }));
   assert.ok(mobileLayout.documentWidth <= mobileLayout.viewportWidth, "The Workbench must not overflow horizontally on a narrow phone.");
   assert.equal(mobileLayout.frameFits, true, "The device frame must remain inside the stage on a narrow phone.");
+  await previewDeviceSelect.selectOption("samsung-s24");
+  await page.getByText(/780 × 360 CSS px · landscape/).waitFor();
+  await page.getByRole("button", { name: "Rotate device" }).click();
+  await page.getByText(/360 × 780 CSS px · portrait/).waitFor();
   await saveScreenshot("workbench-mobile-375x812.png");
 
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -198,6 +202,25 @@ try {
 
   await page.goto(new URL("activities/MainActivity.html", BASE_URL).toString(), { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: "Status" }).waitFor();
+  const desktopVisualState = await page.evaluate(() => {
+    const title = document.querySelector(".page-title");
+    const hero = document.querySelector(".status-hero");
+    return {
+      viewportWidth: innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      fontFamily: getComputedStyle(document.body).fontFamily,
+      titleSize: Number.parseFloat(getComputedStyle(title).fontSize),
+      heroRadius: getComputedStyle(hero).borderTopLeftRadius
+    };
+  });
+  assert.ok(desktopVisualState.documentWidth <= desktopVisualState.viewportWidth,
+    "Main Activity must not overflow horizontally on desktop: " + JSON.stringify(desktopVisualState));
+  assert.match(desktopVisualState.fontFamily, /Roboto|system-ui|sans-serif/i,
+    "Main Activity must use the shared sans-serif typography.");
+  assert.ok(desktopVisualState.titleSize >= 24,
+    "Page titles must use the shared heading scale.");
+  assert.notEqual(desktopVisualState.heroRadius, "0px",
+    "Status cards must use the shared rounded card treatment.");
   await saveScreenshot("main-activity-desktop-1440x1000.png");
 
   await page.getByRole("button", { name: "Profiles" }).click();
